@@ -1,0 +1,300 @@
+.level-select-wrapper {
+  width: 100%;
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 0 0.5rem 2rem;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  color: #a9bdd2;
+}
+
+.campaign-bar {
+  background: rgba(16, 43, 76, 0.72);
+  border: 1px solid rgba(169, 189, 210, 0.18);
+  border-radius: 14px;
+  padding: 0.8rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.campaign-bar__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.campaign-bar__title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #ffffff;
+  letter-spacing: 0.02em;
+}
+
+.campaign-bar__stat {
+  font-size: 0.82rem;
+  color: #a9bdd2;
+}
+
+.campaign-bar__stat strong {
+  color: #00d9ff;
+  font-weight: 700;
+}
+
+.campaign-progress-track {
+  width: 100%;
+  height: 6px;
+  background-color: #081426;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.campaign-progress-value {
+  height: 100%;
+  background: linear-gradient(90deg, #087bce 0%, #00d9ff 100%);
+  border-radius: 999px;
+  transition: width 0.3s ease;
+}
+
+.campaign-bar__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.btn-play-compact {
+  flex: 1;
+  min-height: 44px;
+  border: none;
+  border-radius: 10px;
+  background-color: #ff941f;
+  color: #081426;
+  font-size: 0.92rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: filter 0.15s ease, transform 0.12s ease;
+}
+
+.btn-play-compact:hover {
+  filter: brightness(1.05);
+}
+
+.btn-play-compact:active {
+  transform: scale(0.98);
+}
+
+.btn-reset-subtle {
+  min-height: 44px;
+  padding: 0 0.8rem;
+  border-radius: 10px;
+  border: 1px solid rgba(169, 189, 210, 0.22);
+  background: rgba(8, 20, 38, 0.65);
+  color: #a9bdd2;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.btn-reset-subtle:hover {
+  border-color: rgba(169, 189, 210, 0.45);
+  color: #ffffff;
+}
+
+/* Viewport con imagen de mapa de fondo */
+.campaign-map-viewport {
+  position: relative;
+  width: 100%;
+  max-height: 70vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  border-radius: 16px;
+  border: 1px solid rgba(169, 189, 210, 0.2);
+  background-color: #081426;
+  -webkit-overflow-scrolling: touch;
+}
+
+.campaign-map-canvas {
+  position: relative;
+  width: 100%;
+}
+
+.campaign-map-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.92;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.campaign-map-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(8, 20, 38, 0.14) 0%,
+    rgba(8, 20, 38, 0.25) 50%,
+    rgba(8, 20, 38, 0.36) 100%
+  );
+  pointer-events: none;
+  z-index: 1;
+}
+
+.campaign-paths-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* Torre limpia flotando sobre el mapa + número */
+.map-node {
+  position: absolute;
+  transform-origin: center center;
+  width: 52px;
+  height: 60px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  font-family: inherit;
+  z-index: 3;
+  overflow: visible;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+@media (min-width: 600px) {
+  .map-node {
+    width: 60px;
+    height: 68px;
+  }
+}
+
+.map-node__sprite {
+  position: relative;
+  width: 46px;
+  height: 48px;
+  margin-bottom: 6px;
+  object-fit: contain;
+  filter:
+    drop-shadow(0 0 4px rgba(8, 20, 38, 0.95))
+    drop-shadow(0 5px 8px rgba(0, 0, 0, 0.85));
+  pointer-events: none;
+  z-index: 2;
+}
+
+@media (min-width: 600px) {
+  .map-node__sprite {
+    width: 52px;
+    height: 54px;
+    margin-bottom: 7px;
+  }
+}
+
+.map-node:not(:disabled):hover .map-node__sprite {
+  filter:
+    drop-shadow(0 0 8px rgba(0, 217, 255, 0.65))
+    drop-shadow(0 0 4px rgba(8, 20, 38, 0.95))
+    drop-shadow(0 5px 8px rgba(0, 0, 0, 0.85));
+}
+
+.map-node:not(:disabled):active {
+  filter: brightness(0.92);
+}
+
+.map-node--completed .map-node__sprite {
+  filter:
+    drop-shadow(0 0 6px rgba(39, 209, 127, 0.45))
+    drop-shadow(0 0 4px rgba(8, 20, 38, 0.95))
+    drop-shadow(0 5px 8px rgba(0, 0, 0, 0.85));
+}
+
+.map-node--current .map-node__sprite {
+  filter:
+    drop-shadow(0 0 11px rgba(255, 148, 31, 0.88))
+    drop-shadow(0 0 4px rgba(8, 20, 38, 0.95))
+    drop-shadow(0 5px 8px rgba(0, 0, 0, 0.85));
+}
+
+.map-node--locked {
+  cursor: not-allowed;
+}
+
+.map-node--locked .map-node__sprite {
+  opacity: 0.86;
+  filter:
+    grayscale(30%)
+    brightness(1.06)
+    contrast(1.12)
+    drop-shadow(0 0 5px rgba(8, 20, 38, 0.98))
+    drop-shadow(0 4px 7px rgba(0, 0, 0, 0.85));
+}
+
+.map-node__number {
+  position: relative;
+  z-index: 3;
+  margin-top: -6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background-color: rgba(8, 20, 38, 0.92);
+  border: 1px solid rgba(169, 189, 210, 0.35);
+  color: #ffffff;
+  font-size: 0.76rem;
+  font-weight: 800;
+  line-height: 1.15;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.6);
+}
+
+@media (min-width: 600px) {
+  .map-node__number {
+    font-size: 0.84rem;
+  }
+}
+
+.map-node--completed .map-node__number {
+  border-color: rgba(39, 209, 127, 0.8);
+}
+
+.map-node--current .map-node__number {
+  background-color: #ff941f;
+  border-color: #ffffff;
+  color: #081426;
+}
+
+.map-node--locked .map-node__number {
+  background-color: rgba(8, 20, 38, 0.88);
+  border-color: rgba(169, 189, 210, 0.25);
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.map-node__check {
+  position: absolute;
+  top: 0;
+  right: 2px;
+  z-index: 4;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background-color: #27d17f;
+  color: #081426;
+  font-size: 0.62rem;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.5);
+}
