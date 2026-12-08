@@ -36,6 +36,7 @@ export class BattleScene extends Phaser.Scene {
   private supplyRoutes: SupplyRoute[] = [];
   private selectedTower: Tower | null = null;
   private hoveredTarget: Tower | null = null;
+  private bgGraphics!: Phaser.GameObjects.Graphics;
   private dragLine!: Phaser.GameObjects.Graphics;
   private routesLine!: Phaser.GameObjects.Graphics;
   private currentLevelIndex: number = 0;
@@ -175,13 +176,14 @@ export class BattleScene extends Phaser.Scene {
     this.game.events.on('POWER_FREEZE', onFreezePower);
     this.game.events.on('POWER_DAMAGE_ENEMY', onDamagePower);
     this.game.events.on('POWER_REINFORCE_WEAKEST', onReinforcePower);
+    this.scale.on('resize', this.handleResize, this);
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.scale.off('resize', this.handleResize, this);
       this.game.events.off('POWER_FREEZE', onFreezePower);
       this.game.events.off('POWER_DAMAGE_ENEMY', onDamagePower);
       this.game.events.off('POWER_REINFORCE_WEAKEST', onReinforcePower);
     });
-
   }
 
   /** Poder 1: Congela a los enemigos durante `durationSec` segundos (por defecto 7s). */
@@ -293,47 +295,56 @@ export class BattleScene extends Phaser.Scene {
     return Math.hypot(px - projX, py - projY);
   }
 
+  private handleResize(): void {
+    if (!this.scene.isActive()) return;
+    this.drawTacticalMapBackground();
+  }
+
   private drawTacticalMapBackground() {
     const width = this.scale.width || 800;
     const height = this.scale.height || 600;
 
-    const bg = this.add.graphics().setDepth(-20);
+    if (!this.bgGraphics) {
+      this.bgGraphics = this.add.graphics().setDepth(-20);
+    }
+    this.bgGraphics.clear();
 
-    bg.fillStyle(0x081426, 1);
-    bg.fillRect(0, 0, width, height);
+    this.bgGraphics.fillStyle(0x081426, 1);
+    this.bgGraphics.fillRect(0, 0, width, height);
 
-    bg.fillStyle(0x102b4c, 0.36);
-    bg.fillRoundedRect(16, 16, width - 32, height - 32, 18);
+    this.bgGraphics.fillStyle(0x102b4c, 0.36);
+    this.bgGraphics.fillRoundedRect(12, 12, Math.max(0, width - 24), Math.max(0, height - 24), 16);
 
     const gridSize = 40;
-    bg.lineStyle(1, 0xa9bdd2, 0.06);
+    this.bgGraphics.lineStyle(1, 0xa9bdd2, 0.06);
     for (let x = gridSize; x < width; x += gridSize) {
-      bg.beginPath();
-      bg.moveTo(x, 0);
-      bg.lineTo(x, height);
-      bg.strokePath();
+      this.bgGraphics.beginPath();
+      this.bgGraphics.moveTo(x, 0);
+      this.bgGraphics.lineTo(x, height);
+      this.bgGraphics.strokePath();
     }
     for (let y = gridSize; y < height; y += gridSize) {
-      bg.beginPath();
-      bg.moveTo(0, y);
-      bg.lineTo(width, y);
-      bg.strokePath();
+      this.bgGraphics.beginPath();
+      this.bgGraphics.moveTo(0, y);
+      this.bgGraphics.lineTo(width, y);
+      this.bgGraphics.strokePath();
     }
 
-    bg.lineStyle(1, 0x00d9ff, 0.11);
-    bg.strokeCircle(width / 2, height / 2, 115);
-    bg.strokeCircle(width / 2, height / 2, 220);
+    const minDim = Math.min(width, height);
+    this.bgGraphics.lineStyle(1, 0x00d9ff, 0.11);
+    this.bgGraphics.strokeCircle(width / 2, height / 2, minDim * 0.19);
+    this.bgGraphics.strokeCircle(width / 2, height / 2, minDim * 0.36);
 
-    bg.lineStyle(1, 0xa9bdd2, 0.07);
-    bg.beginPath();
-    bg.moveTo(width / 2, 16);
-    bg.lineTo(width / 2, height - 16);
-    bg.moveTo(16, height / 2);
-    bg.lineTo(width - 16, height / 2);
-    bg.strokePath();
+    this.bgGraphics.lineStyle(1, 0xa9bdd2, 0.07);
+    this.bgGraphics.beginPath();
+    this.bgGraphics.moveTo(width / 2, 12);
+    this.bgGraphics.lineTo(width / 2, height - 12);
+    this.bgGraphics.moveTo(12, height / 2);
+    this.bgGraphics.lineTo(width - 12, height / 2);
+    this.bgGraphics.strokePath();
 
-    bg.lineStyle(2, 0x00d9ff, 0.28);
-    bg.strokeRoundedRect(16, 16, width - 32, height - 32, 18);
+    this.bgGraphics.lineStyle(2, 0x00d9ff, 0.28);
+    this.bgGraphics.strokeRoundedRect(12, 12, Math.max(0, width - 24), Math.max(0, height - 24), 16);
   }
 
   public restartLevel() {

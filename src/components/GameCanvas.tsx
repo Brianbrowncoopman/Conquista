@@ -41,7 +41,7 @@ export const GameCanvas = ({
       height: 600,
       backgroundColor: '#081426',
       scale: {
-        mode: Phaser.Scale.FIT,
+        mode: Phaser.Scale.RESIZE,
         autoCenter: Phaser.Scale.CENTER_BOTH,
       },
       scene: [BattleScene],
@@ -81,23 +81,8 @@ export const GameCanvas = ({
     };
   }, [levelIndex]);
 
-  const handleRestartLevel = () => {
-    const scene = gameRef.current?.scene.getScene('BattleScene') as BattleScene | undefined;
-    scene?.restartLevel();
-  };
-
   return (
     <div className="game-canvas-shell">
-      <div className="game-canvas-toolbar">
-        <button
-          type="button"
-          onClick={handleRestartLevel}
-          className="btn-restart-level"
-        >
-          Reiniciar nivel
-        </button>
-      </div>
-
       <div id="phaser-container" className="phaser-frame" />
     </div>
   );

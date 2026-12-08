@@ -488,3 +488,187 @@
   font-size: 0.78rem;
   color: #a9bdd2;
 }
+
+.battle-compact-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(16, 43, 76, 0.72);
+  border: 1px solid rgba(169, 189, 210, 0.22);
+}
+
+.battle-compact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-reset-compact {
+  appearance: none;
+  cursor: pointer;
+  padding: 6px 10px;
+  border-radius: 9px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #f8fafc;
+  background: rgba(8, 20, 38, 0.9);
+  border: 1px solid rgba(169, 189, 210, 0.28);
+}
+
+@media (max-width: 768px) {
+  .app-shell {
+    padding: 8px;
+    gap: 8px;
+  }
+
+  .app-header {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .app-header__title {
+    font-size: 1.15rem;
+  }
+
+  .app-header__meta {
+    font-size: 0.72rem;
+    line-height: 1.25;
+  }
+
+  .app-header__actions .btn-back-levels {
+    padding: 5px 8px;
+    font-size: 0.72rem;
+  }
+
+  .battle-stage-wrapper {
+    gap: 8px;
+  }
+
+  .tactical-power-btn {
+    padding: 5px 8px 5px 6px;
+    gap: 6px;
+  }
+
+  .tactical-power-btn__icon-wrap {
+    width: 24px;
+    height: 24px;
+  }
+
+  .tactical-power-btn__svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  .tactical-power-btn__label {
+    font-size: 0.7rem;
+  }
+
+  .tactical-power-btn__cost {
+    font-size: 0.66rem;
+  }
+}
+
+.app-shell {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.battle-stage-wrapper {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.battle-compact-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 10px;
+}
+
+.tactical-powers-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.tactical-powers-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+@media (max-width: 768px) {
+  .app-shell {
+    padding: 6px;
+    gap: 6px;
+  }
+
+  .app-header {
+    padding: 6px 8px;
+    flex-wrap: nowrap;
+    align-items: center;
+  }
+
+  .app-header__title {
+    font-size: 1rem;
+  }
+
+  .app-header__meta {
+    font-size: 0.68rem;
+  }
+
+  .app-header__actions {
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .app-header__actions .btn-back-levels {
+    padding: 4px 7px;
+    font-size: 0.68rem;
+    white-space: nowrap;
+  }
+
+  .tactical-coins-pill {
+    padding: 4px 7px;
+    font-size: 0.7rem;
+  }
+
+  .tactical-power-btn {
+    padding: 4px 6px;
+    gap: 4px;
+  }
+
+  .tactical-power-btn__icon-wrap {
+    width: 20px;
+    height: 20px;
+  }
+
+  .tactical-power-btn__svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  .tactical-power-btn__label,
+  .tactical-power-btn__cost {
+    font-size: 0.65rem;
+  }
+
+  .btn-reset-compact {
+    padding: 4px 7px;
+    font-size: 0.68rem;
+    white-space: nowrap;
+  }
+}

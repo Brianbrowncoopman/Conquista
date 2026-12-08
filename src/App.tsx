@@ -420,13 +420,11 @@ export function App() {
           <p className="app-header__meta">
             <span className="app-header__badge">{username}</span> •{' '}
             <span className="app-header__badge">{tierLabel}</span> •{' '}
-            <span className="app-header__badge">{progress.coins} monedas</span>
+            <span className="app-header__badge">{progress.coins}m</span>
             {screen === 'BATTLE' && (
               <>
-                {' '}• Dificultad{' '}
-                <span className="app-header__badge">x{getDifficultyForLevel(currentPreset.id)}</span> •{' '}
-                Rivales{' '}
-                <span className="app-header__badge">{getEnemyCountForLevel(currentPreset.id)}</span>
+                {' '}• <span className="app-header__badge">x{getDifficultyForLevel(currentPreset.id)}</span> •{' '}
+                <span className="app-header__badge">{getEnemyCountForLevel(currentPreset.id)} riv.</span>
               </>
             )}
           </p>
@@ -449,7 +447,7 @@ export function App() {
               onClick={() => setIsPremiumModalOpen(true)}
               className="btn-back-levels"
             >
-              ★ Sin anuncios
+              ★ Premium
             </button>
           )}
 
@@ -459,7 +457,7 @@ export function App() {
               onClick={handleLogoutOrSwitchAccount}
               className="btn-back-levels"
             >
-              {userId ? 'Cerrar sesión' : 'Cambiar modo'}
+              {userId ? 'Salir' : 'Modo'}
             </button>
           )}
         </div>
@@ -482,102 +480,113 @@ export function App() {
         />
       ) : (
         <div className="battle-stage-wrapper">
-          <div className="tactical-powers-bar">
-            <div className="tactical-coins-pill" aria-live="polite">
-              <span className="tactical-coins-pill__dot" />
-              <span>Monedas:</span>
-              <span className="tactical-coins-pill__value">{progress.coins}</span>
+          <div className="battle-compact-toolbar">
+            <div className="tactical-powers-bar">
+              <div className="tactical-coins-pill" aria-live="polite">
+                <span className="tactical-coins-pill__dot" />
+                <span>{progress.coins}m</span>
+              </div>
+
+              <div className="tactical-powers-actions">
+                <button
+                  type="button"
+                  onClick={handleFreezeEnemy}
+                  disabled={progress.coins < POWER_COSTS.FREEZE}
+                  title="Congelar enemigos 7s (50 monedas)"
+                  aria-label={`Congelar enemigos 7 segundos, costo ${POWER_COSTS.FREEZE} monedas`}
+                  className="tactical-power-btn tactical-power-btn--freeze"
+                >
+                  <span className="tactical-power-btn__icon-wrap">
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="tactical-power-btn__svg"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <line x1="12" y1="2" x2="12" y2="22" />
+                      <line x1="2" y1="12" x2="22" y2="12" />
+                      <path d="m17 7-5 5-5-5" />
+                      <path d="m7 17 5-5 5 5" />
+                      <path d="m17 17-5-5-5 5" />
+                      <path d="m7 7 5 5 5-5" />
+                    </svg>
+                  </span>
+                  <span className="tactical-power-btn__info">
+                    <span className="tactical-power-btn__label">
+                      {freezeLeft > 0 ? `${freezeLeft}s` : '7s'}
+                    </span>
+                    <span className="tactical-power-btn__cost">{POWER_COSTS.FREEZE}m</span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleDamageEnemy}
+                  disabled={progress.coins < POWER_COSTS.DAMAGE_ENEMY}
+                  title="Restar 10 unidades a torres enemigas (60 monedas)"
+                  aria-label={`Restar 10 unidades a enemigos, costo ${POWER_COSTS.DAMAGE_ENEMY} monedas`}
+                  className="tactical-power-btn tactical-power-btn--damage"
+                >
+                  <span className="tactical-power-btn__icon-wrap">
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="tactical-power-btn__svg"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
+                    </svg>
+                  </span>
+                  <span className="tactical-power-btn__info">
+                    <span className="tactical-power-btn__label">-10u</span>
+                    <span className="tactical-power-btn__cost">{POWER_COSTS.DAMAGE_ENEMY}m</span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleReinforceWeakest}
+                  disabled={progress.coins < POWER_COSTS.REINFORCE_WEAKEST}
+                  title="Sumar 15 unidades a tu torre con menor tropa (70 monedas)"
+                  aria-label={`Sumar 15 unidades a menor torre aliada, costo ${POWER_COSTS.REINFORCE_WEAKEST} monedas`}
+                  className="tactical-power-btn tactical-power-btn--reinforce"
+                >
+                  <span className="tactical-power-btn__icon-wrap">
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="tactical-power-btn__svg"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                      <path d="m9 12 3-3 3 3" />
+                      <path d="M12 9v6" />
+                    </svg>
+                  </span>
+                  <span className="tactical-power-btn__info">
+                    <span className="tactical-power-btn__label">+15u</span>
+                    <span className="tactical-power-btn__cost">{POWER_COSTS.REINFORCE_WEAKEST}m</span>
+                  </span>
+                </button>
+              </div>
             </div>
 
-            <div className="tactical-powers-actions">
+            <div className="battle-compact-actions">
               <button
                 type="button"
-                onClick={handleFreezeEnemy}
-                disabled={progress.coins < POWER_COSTS.FREEZE}
-                title="Congelar enemigos 7s (50 monedas)"
-                aria-label={`Congelar enemigos 7 segundos, costo ${POWER_COSTS.FREEZE} monedas`}
-                className="tactical-power-btn tactical-power-btn--freeze"
+                onClick={restartLevel}
+                className="btn-reset-compact"
               >
-                <span className="tactical-power-btn__icon-wrap">
-                  <svg
-                    viewBox="0 0 24 24"
-                    className="tactical-power-btn__svg"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <line x1="12" y1="2" x2="12" y2="22" />
-                    <line x1="2" y1="12" x2="22" y2="12" />
-                    <path d="m17 7-5 5-5-5" />
-                    <path d="m7 17 5-5 5 5" />
-                    <path d="m17 17-5-5-5 5" />
-                    <path d="m7 7 5 5 5-5" />
-                  </svg>
-                </span>
-                <span className="tactical-power-btn__info">
-                  <span className="tactical-power-btn__label">
-                    Congelar {freezeLeft > 0 ? `${freezeLeft}s` : '7s'}
-                  </span>
-                  <span className="tactical-power-btn__cost">{POWER_COSTS.FREEZE}m</span>
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleDamageEnemy}
-                disabled={progress.coins < POWER_COSTS.DAMAGE_ENEMY}
-                title="Restar 10 unidades a torres enemigas (60 monedas)"
-                aria-label={`Restar 10 unidades a enemigos, costo ${POWER_COSTS.DAMAGE_ENEMY} monedas`}
-                className="tactical-power-btn tactical-power-btn--damage"
-              >
-                <span className="tactical-power-btn__icon-wrap">
-                  <svg
-                    viewBox="0 0 24 24"
-                    className="tactical-power-btn__svg"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
-                  </svg>
-                </span>
-                <span className="tactical-power-btn__info">
-                  <span className="tactical-power-btn__label">-10u Enemigo</span>
-                  <span className="tactical-power-btn__cost">{POWER_COSTS.DAMAGE_ENEMY}m</span>
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleReinforceWeakest}
-                disabled={progress.coins < POWER_COSTS.REINFORCE_WEAKEST}
-                title="Sumar 15 unidades a tu torre con menor tropa (70 monedas)"
-                aria-label={`Sumar 15 unidades a menor torre aliada, costo ${POWER_COSTS.REINFORCE_WEAKEST} monedas`}
-                className="tactical-power-btn tactical-power-btn--reinforce"
-              >
-                <span className="tactical-power-btn__icon-wrap">
-                  <svg
-                    viewBox="0 0 24 24"
-                    className="tactical-power-btn__svg"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                    <path d="m9 12 3-3 3 3" />
-                    <path d="M12 9v6" />
-                  </svg>
-                </span>
-                <span className="tactical-power-btn__info">
-                  <span className="tactical-power-btn__label">+15u Menor</span>
-                  <span className="tactical-power-btn__cost">{POWER_COSTS.REINFORCE_WEAKEST}m</span>
-                </span>
+                Reiniciar
               </button>
             </div>
           </div>
