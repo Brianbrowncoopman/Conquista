@@ -1,8 +1,8 @@
 import Phaser from 'phaser';
-import { generateRandomLevel } from '../config/levelGenerator';
 import type { Faction } from '../../types/game.types';
 import { FACTION_ACCENTS, FACTION_COLORS, Tower, isEnemyFaction } from '../entities/Tower';
 import { Troop } from '../entities/Troop';
+import { AI_TUNING, generateRandomLevel } from '../config/levelGenerator';
 
 interface SupplyRoute {
   from: Tower;
@@ -14,6 +14,7 @@ interface SupplyRoute {
 interface MotorFactionInfo {
   count: number;
   multiplier: number;
+  motorTowers: Set<Tower>;
 }
 
 const ALL_FACTIONS: Faction[] = [
@@ -26,9 +27,18 @@ const ALL_FACTIONS: Faction[] = [
   'NEUTRAL',
 ];
 
+const ENEMY_FACTIONS: Faction[] = [
+  'ENEMY',
+  'ENEMY_YELLOW',
+  'ENEMY_GREEN',
+  'ENEMY_PURPLE',
+  'ENEMY_CYAN',
+];
+
 const BASE_MOTOR_MULTIPLIER = 1.5;
 const EXTRA_MOTOR_BONUS = 0.2;
 const MAX_MOTOR_MULTIPLIER = 2.1;
+const MAX_COUNTED_MOTORS = 4;
 
 export class BattleScene extends Phaser.Scene {
   private towers: Tower[] = [];
@@ -37,10 +47,13 @@ export class BattleScene extends Phaser.Scene {
   private selectedTower: Tower | null = null;
   private hoveredTarget: Tower | null = null;
   private bgGraphics!: Phaser.GameObjects.Graphics;
+  private freezeIglooGraphics!: Phaser.GameObjects.Graphics;
   private dragLine!: Phaser.GameObjects.Graphics;
   private routesLine!: Phaser.GameObjects.Graphics;
   private currentLevelIndex: number = 0;
   private currentDifficulty: number = 1.0;
+  private arenaWidth: number = 800;
+  private arenaHeight: number = 600;
   private isGameOver: boolean = false;
   private enemyFreezeRemainingSec: number = 0;
   private motorCache: Map<Faction, MotorFactionInfo> = new Map();
@@ -55,8 +68,14 @@ export class BattleScene extends Phaser.Scene {
     super('BattleScene');
   }
 
-  init(data: { levelIndex?: number }) {
-    this.currentLevelIndex = data.levelIndex ?? 0;
+  init(data?: { levelIndex?: number }) {
+    const registryLevel = this.registry.get('levelIndex');
+    this.currentLevelIndex =
+      typeof data?.levelIndex === 'number'
+        ? data.levelIndex
+        : typeof registryLevel === 'number'
+          ? registryLevel
+          : 0;
     this.currentDifficulty = 1.0;
     this.towers = [];
     this.troops = [];
@@ -70,12 +89,15 @@ export class BattleScene extends Phaser.Scene {
   }
 
   create() {
+    this.arenaWidth = this.scale.width || 800;
+    this.arenaHeight = this.scale.height || 600;
     this.drawTacticalMapBackground();
 
-    const level = generateRandomLevel(this.currentLevelIndex, this.scale.width, this.scale.height);
+    const level = generateRandomLevel(this.currentLevelIndex, this.arenaWidth, this.arenaHeight);
     this.currentDifficulty = level.difficulty;
 
     this.routesLine = this.add.graphics().setDepth(1);
+    this.freezeIglooGraphics = this.add.graphics().setDepth(15);
     this.dragLine = this.add.graphics().setDepth(20);
 
     level.towers.forEach((tData) => {
@@ -170,7 +192,7 @@ export class BattleScene extends Phaser.Scene {
       this.damageEnemyTowers(10);
     };
     const onReinforcePower = () => {
-      this.reinforceLowestPlayerTower(15);
+      this.reinforceLowestPlayerTower(10);
     };
 
     this.game.events.on('POWER_FREEZE', onFreezePower);
@@ -184,6 +206,12 @@ export class BattleScene extends Phaser.Scene {
       this.game.events.off('POWER_DAMAGE_ENEMY', onDamagePower);
       this.game.events.off('POWER_REINFORCE_WEAKEST', onReinforcePower);
     });
+
+    this.game.events.emit('BATTLE_SCENE_READY', this);
+  }
+
+  public isFinished(): boolean {
+    return this.isGameOver;
   }
 
   /** Poder 1: Congela a los enemigos durante `durationSec` segundos (por defecto 7s). */
@@ -192,28 +220,37 @@ export class BattleScene extends Phaser.Scene {
     this.enemyFreezeRemainingSec = Math.max(this.enemyFreezeRemainingSec, durationSec);
     this.towers.forEach((tower) => {
       if (isEnemyFaction(tower.faction)) {
-        this.pulseTowerDispatch(tower, 0x00d9ff);
+        this.pulseTowerDispatch(tower, 0x38bdf8);
       }
     });
+    this.renderFrozenIgloos();
     return true;
   }
 
-  /** Poder 2: Resta `amount` unidades (por defecto 10u) a las torres enemigas. */
+  /**
+   * Poder 2: Resta `amount` unidades (por defecto 10u) SOLO a la torre con más tropas
+   * de cada facción enemiga presente y lanza una bomba visual sobre ella.
+   */
   public damageEnemyTowers(amount = 10): boolean {
     if (this.isGameOver) return false;
-    const enemyTowers = this.towers.filter((tower) => isEnemyFaction(tower.faction));
-    if (enemyTowers.length === 0) return false;
+    let affectedAny = false;
 
-    for (const tower of enemyTowers) {
-      tower.units = Math.max(0, tower.units - amount);
-      tower.updateUnitsDisplay();
-      this.pulseTowerDispatch(tower, 0xff941f);
+    for (const enemyFaction of ENEMY_FACTIONS) {
+      const factionTowers = this.towers.filter((tower) => tower.faction === enemyFaction);
+      if (factionTowers.length === 0) continue;
+
+      factionTowers.sort((a, b) => b.units - a.units);
+      const strongestEnemyTower = factionTowers[0];
+
+      this.playBombStrikeOnTower(strongestEnemyTower, amount);
+      affectedAny = true;
     }
-    return true;
+
+    return affectedAny;
   }
 
-  /** Poder 3: Suma `amount` unidades (por defecto 15u) a la torre del jugador con menos tropas. */
-  public reinforceLowestPlayerTower(amount = 15): boolean {
+  /** Poder 3: Suma `amount` unidades (por defecto 10u) a la torre del jugador con menos tropas. */
+  public reinforceLowestPlayerTower(amount = 10): boolean {
     if (this.isGameOver) return false;
     const playerTowers = this.towers.filter((tower) => tower.faction === 'PLAYER');
     if (playerTowers.length === 0) return false;
@@ -222,19 +259,223 @@ export class BattleScene extends Phaser.Scene {
     const weakestTower = playerTowers[0];
     weakestTower.units = Math.min(weakestTower.getMaxCapacity(), weakestTower.units + amount);
     weakestTower.updateUnitsDisplay();
-    this.pulseTowerDispatch(weakestTower, 0x27d17f);
+    this.playReinforceEffectOnTower(weakestTower, amount);
     return true;
+  }
+
+  /** Cae una bomba desde arriba sobre la torre enemiga objetivo y aplica la resta al impactar. */
+  private playBombStrikeOnTower(tower: Tower, amount: number) {
+    const startX = tower.x + Phaser.Math.Between(-26, 26);
+    const startY = Math.max(16, tower.y - 120);
+
+    const bombContainer = this.add.container(startX, startY).setDepth(26);
+    const body = this.add.circle(0, 2, 9, 0x1e293b, 1).setStrokeStyle(2, 0xf97316, 1);
+    const cap = this.add.rectangle(0, -7, 6, 4, 0x94a3b8, 1);
+    const fuseSpark = this.add.circle(5, -11, 4, 0xfacc15, 1);
+    bombContainer.add([body, cap, fuseSpark]);
+
+    this.tweens.add({
+      targets: bombContainer,
+      x: tower.x,
+      y: tower.y - 6,
+      angle: 28,
+      duration: 320,
+      ease: 'Cubic.easeIn',
+      onComplete: () => {
+        bombContainer.destroy();
+
+        tower.units = Math.max(0, tower.units - amount);
+        tower.updateUnitsDisplay();
+
+        const blastCore = this.add.circle(tower.x, tower.y, 12, 0xff5722, 0.9).setDepth(25);
+        const blastRing = this.add.circle(tower.x, tower.y, 16, 0xfacc15, 0)
+          .setStrokeStyle(4, 0xf97316, 1)
+          .setDepth(25);
+
+        this.tweens.add({
+          targets: blastCore,
+          scale: 2.3,
+          alpha: 0,
+          duration: 280,
+          ease: 'Cubic.easeOut',
+          onComplete: () => blastCore.destroy(),
+        });
+
+        this.tweens.add({
+          targets: blastRing,
+          scale: 2.9,
+          alpha: 0,
+          duration: 360,
+          ease: 'Cubic.easeOut',
+          onComplete: () => blastRing.destroy(),
+        });
+
+        const originX = (tower.getData('baseX') as number | undefined) ?? tower.x;
+        tower.setData('baseX', originX);
+        this.tweens.killTweensOf(tower);
+        tower.setX(originX);
+
+        this.tweens.add({
+          targets: tower,
+          x: originX + 6,
+          yoyo: true,
+          repeat: 2,
+          duration: 45,
+          onComplete: () => {
+            tower.setX(originX);
+          },
+        });
+
+        const floatingText = this.add
+          .text(tower.x, tower.y - 26, `-${amount}`, {
+            fontSize: '18px',
+            fontStyle: 'bold',
+            color: '#ffb4a2',
+            stroke: '#450a0a',
+            strokeThickness: 4,
+          })
+          .setOrigin(0.5)
+          .setDepth(27);
+
+        this.tweens.add({
+          targets: floatingText,
+          y: tower.y - 58,
+          alpha: 0,
+          duration: 750,
+          ease: 'Cubic.easeOut',
+          onComplete: () => floatingText.destroy(),
+        });
+      },
+    });
+  }
+
+  /** Resalta visualmente la torre aliada que recibe las +10 unidades. */
+  private playReinforceEffectOnTower(tower: Tower, amount: number) {
+    this.pulseTowerDispatch(tower, 0x22c55e);
+
+    const outerAura = this.add.circle(tower.x, tower.y, 20, 0x4ade80, 0.25).setDepth(24);
+    const innerRing = this.add.circle(tower.x, tower.y, 14, 0x22c55e, 0)
+      .setStrokeStyle(3.5, 0x86efac, 0.95)
+      .setDepth(25);
+
+    this.tweens.add({
+      targets: outerAura,
+      scale: 2.2,
+      alpha: 0,
+      duration: 420,
+      ease: 'Cubic.easeOut',
+      onComplete: () => outerAura.destroy(),
+    });
+
+    this.tweens.add({
+      targets: innerRing,
+      scale: 2.6,
+      alpha: 0,
+      duration: 480,
+      ease: 'Cubic.easeOut',
+      onComplete: () => innerRing.destroy(),
+    });
+
+    const floatingText = this.add
+      .text(tower.x, tower.y - 26, `+${amount}`, {
+        fontSize: '18px',
+        fontStyle: 'bold',
+        color: '#bbf7d0',
+        stroke: '#052e16',
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5)
+      .setDepth(27);
+
+    this.tweens.add({
+      targets: floatingText,
+      y: tower.y - 58,
+      alpha: 0,
+      duration: 750,
+      ease: 'Cubic.easeOut',
+      onComplete: () => floatingText.destroy(),
+    });
   }
 
   public getEnemyFreezeRemainingSec(): number {
     return this.enemyFreezeRemainingSec;
   }
 
-  /**
-   * Regla global: no se puede atravesar una torre que no pertenezca a la facción
-   * y que no sea la torre destino que se está conquistando.
-   * Si la torre intermedia ya es de la misma facción, sí se puede cruzar.
-   */
+  /** Dibuja un iglú de hielo sobre cada torre enemiga mientras dure el congelamiento. */
+  private renderFrozenIgloos() {
+    if (!this.freezeIglooGraphics) return;
+    this.freezeIglooGraphics.clear();
+
+    if (this.enemyFreezeRemainingSec <= 0) return;
+
+    for (const tower of this.towers) {
+      if (!isEnemyFaction(tower.faction)) continue;
+
+      const radius = Math.max(26, Math.min(tower.width, tower.height) * 0.56);
+      const cx = tower.x;
+      const cy = tower.y + 4;
+      const baseY = cy + radius * 0.36;
+
+      this.freezeIglooGraphics.fillStyle(0xbbeeff, 0.34);
+      this.freezeIglooGraphics.fillEllipse(cx, baseY, radius * 1.95, radius * 0.52);
+
+      this.freezeIglooGraphics.fillStyle(0x7dd3fc, 0.44);
+      this.freezeIglooGraphics.slice(
+        cx,
+        baseY,
+        radius * 0.94,
+        Phaser.Math.DegToRad(180),
+        Phaser.Math.DegToRad(360),
+        false
+      );
+      this.freezeIglooGraphics.fillPath();
+
+      this.freezeIglooGraphics.lineStyle(2.5, 0xe0f2fe, 0.96);
+      this.freezeIglooGraphics.slice(
+        cx,
+        baseY,
+        radius * 0.94,
+        Phaser.Math.DegToRad(180),
+        Phaser.Math.DegToRad(360),
+        false
+      );
+      this.freezeIglooGraphics.strokePath();
+
+      this.freezeIglooGraphics.lineStyle(1.4, 0xbae6fd, 0.75);
+      const topY = baseY - radius * 0.94;
+      const midY = topY + radius * 0.46;
+      this.freezeIglooGraphics.lineBetween(cx - radius * 0.82, midY, cx + radius * 0.82, midY);
+      this.freezeIglooGraphics.lineBetween(cx, topY, cx, midY);
+      this.freezeIglooGraphics.lineBetween(cx - radius * 0.42, midY, cx - radius * 0.42, baseY);
+      this.freezeIglooGraphics.lineBetween(cx + radius * 0.42, midY, cx + radius * 0.42, baseY);
+
+      const doorRadius = radius * 0.25;
+      this.freezeIglooGraphics.fillStyle(0x082f49, 0.82);
+      this.freezeIglooGraphics.slice(
+        cx,
+        baseY,
+        doorRadius,
+        Phaser.Math.DegToRad(180),
+        Phaser.Math.DegToRad(360),
+        false
+      );
+      this.freezeIglooGraphics.fillPath();
+      this.freezeIglooGraphics.lineStyle(1.5, 0xe0f2fe, 0.85);
+      this.freezeIglooGraphics.slice(
+        cx,
+        baseY,
+        doorRadius,
+        Phaser.Math.DegToRad(180),
+        Phaser.Math.DegToRad(360),
+        false
+      );
+      this.freezeIglooGraphics.strokePath();
+
+      this.freezeIglooGraphics.fillStyle(0xffffff, 0.92);
+      this.freezeIglooGraphics.fillCircle(cx - radius * 0.32, topY + radius * 0.26, 2.5);
+    }
+  }
+
   public isPathBlockedByUnconqueredTower(from: Tower, to: Tower): boolean {
     return this.isSegmentBlockedByAnyTower(
       from.x,
@@ -297,7 +538,37 @@ export class BattleScene extends Phaser.Scene {
 
   private handleResize(): void {
     if (!this.scene.isActive()) return;
+
+    const newWidth = this.scale.width || 800;
+    const newHeight = this.scale.height || 600;
+
+    if (
+      this.arenaWidth > 0 &&
+      this.arenaHeight > 0 &&
+      (newWidth !== this.arenaWidth || newHeight !== this.arenaHeight)
+    ) {
+      const scaleX = newWidth / this.arenaWidth;
+      const scaleY = newHeight / this.arenaHeight;
+      const padX = Math.min(54, Math.max(36, newWidth * 0.08));
+      const padY = Math.min(54, Math.max(36, newHeight * 0.09));
+
+      for (const tower of this.towers) {
+        const nextX = Phaser.Math.Clamp(tower.x * scaleX, padX, Math.max(padX, newWidth - padX));
+        const nextY = Phaser.Math.Clamp(tower.y * scaleY, padY, Math.max(padY, newHeight - padY));
+        tower.setPosition(nextX, nextY);
+        tower.setData('baseX', nextX);
+      }
+
+      for (const troop of this.troops) {
+        troop.setPosition(troop.x * scaleX, troop.y * scaleY);
+      }
+
+      this.arenaWidth = newWidth;
+      this.arenaHeight = newHeight;
+    }
+
     this.drawTacticalMapBackground();
+    this.renderFrozenIgloos();
   }
 
   private drawTacticalMapBackground() {
@@ -357,6 +628,8 @@ export class BattleScene extends Phaser.Scene {
 
     if (this.enemyFreezeRemainingSec > 0) {
       this.enemyFreezeRemainingSec = Math.max(0, this.enemyFreezeRemainingSec - deltaSeconds);
+    } else if (this.freezeIglooGraphics) {
+      this.freezeIglooGraphics.clear();
     }
 
     const areEnemiesFrozen = this.enemyFreezeRemainingSec > 0;
@@ -368,22 +641,30 @@ export class BattleScene extends Phaser.Scene {
       tower.updateTower(deltaSeconds, this.currentDifficulty);
     });
 
-    this.updateSupplyRoutes(deltaSeconds);
+    this.updateSupplyRoutes(deltaSeconds, areEnemiesFrozen);
     this.refreshMotorStatesIfNeeded();
 
     const remainingTroops: Troop[] = [];
 
     for (const troop of this.troops) {
+      if (areEnemiesFrozen && isEnemyFaction(troop.faction)) {
+        remainingTroops.push(troop);
+        continue;
+      }
+
       const dx = troop.targetTower.x - troop.x;
       const dy = troop.targetTower.y - troop.y;
       const distance = Math.hypot(dx, dy);
-      const step = 130 * deltaSeconds;
+      const step = Troop.SPEED * deltaSeconds;
 
       if (distance <= step + 2) {
         const isReinforcement = troop.targetTower.faction === troop.faction;
         const motorInfo = this.motorCache.get(troop.faction);
+        const towerInMotor = troop.hasMotorBoost || troop.targetTower.hasMotor;
         const unitValue =
-          isReinforcement && motorInfo && motorInfo.count > 0 ? motorInfo.multiplier : 1;
+          isReinforcement && towerInMotor && motorInfo && motorInfo.count > 0
+            ? motorInfo.multiplier
+            : 1;
         troop.targetTower.receiveTroop(troop.faction, 1, unitValue);
         troop.destroy();
       } else {
@@ -393,6 +674,10 @@ export class BattleScene extends Phaser.Scene {
     }
 
     this.troops = remainingTroops;
+
+    if (areEnemiesFrozen) {
+      this.renderFrozenIgloos();
+    }
 
     this.checkWinCondition();
   }
@@ -412,8 +697,12 @@ export class BattleScene extends Phaser.Scene {
     }
 
     this.towers.forEach((tower) => {
-      const info = this.motorCache.get(tower.faction) ?? { count: 0, multiplier: 1 };
-      tower.setMotorState(info.count, info.multiplier);
+      const info = this.motorCache.get(tower.faction);
+      if (info && info.count > 0 && info.motorTowers.has(tower)) {
+        tower.setMotorState(info.count, info.multiplier);
+      } else {
+        tower.setMotorState(0, 1);
+      }
     });
   }
 
@@ -448,10 +737,13 @@ export class BattleScene extends Phaser.Scene {
       return;
     }
 
+    const originFaction = from.faction;
     const initialBurst = from.sendHalfUnits();
     for (let i = 0; i < initialBurst; i++) {
       this.time.delayedCall(i * 100, () => {
         if (this.isGameOver) return;
+        if (from.faction !== originFaction) return;
+        if (isEnemyFaction(originFaction) && this.enemyFreezeRemainingSec > 0) return;
         this.spawnSingleTroop(from, to);
       });
     }
@@ -459,23 +751,25 @@ export class BattleScene extends Phaser.Scene {
     this.supplyRoutes.push({
       from,
       to,
-      faction: from.faction,
+      faction: originFaction,
       sendCooldown: 0,
     });
   }
 
-  /**
-   * Cuenta ciclos únicos de >= 3 torres aliadas conectados por rutas activas de la facción.
-   * Primer motor = 1.5, y cada motor adicional suma +0.2 hasta un máximo de 2.1.
-   */
   private getMotorInfoForFaction(faction: Faction): MotorFactionInfo {
+    const emptyInfo: MotorFactionInfo = {
+      count: 0,
+      multiplier: 1,
+      motorTowers: new Set<Tower>(),
+    };
+
     if (faction === 'NEUTRAL') {
-      return { count: 0, multiplier: 1 };
+      return emptyInfo;
     }
 
     const factionTowers = this.towers.filter((t) => t.faction === faction);
     if (factionTowers.length < 3) {
-      return { count: 0, multiplier: 1 };
+      return emptyInfo;
     }
 
     const factionSet = new Set(factionTowers);
@@ -489,48 +783,122 @@ export class BattleScene extends Phaser.Scene {
       }
     }
 
-    const uniqueCycles = new Set<string>();
+    // Tarjan SCC en O(V + E): toda torre en una componente fuertemente conexa de tamaño >= 3
+    // pertenece a al menos un ciclo dirigido de >= 3 nodos (los ciclos de 2 nodos se eliminan en establishRoute).
+    let indexCounter = 0;
+    const indices = new Map<Tower, number>();
+    const lowlink = new Map<Tower, number>();
+    const onStack = new Set<Tower>();
+    const stack: Tower[] = [];
+    const sccs: Tower[][] = [];
 
-    const dfs = (start: Tower, current: Tower, path: Tower[], visited: Set<Tower>) => {
-      const nexts = adjacency.get(current) ?? [];
-      for (const next of nexts) {
-        if (next === start && path.length >= 3) {
-          const cycleKey = path
-            .map((t) => t.id)
-            .sort()
-            .join('|');
-          uniqueCycles.add(cycleKey);
-          continue;
+    const strongConnect = (v: Tower) => {
+      indices.set(v, indexCounter);
+      lowlink.set(v, indexCounter);
+      indexCounter += 1;
+      stack.push(v);
+      onStack.add(v);
+
+      for (const w of adjacency.get(v) ?? []) {
+        if (!indices.has(w)) {
+          strongConnect(w);
+          lowlink.set(v, Math.min(lowlink.get(v)!, lowlink.get(w)!));
+        } else if (onStack.has(w)) {
+          lowlink.set(v, Math.min(lowlink.get(v)!, indices.get(w)!));
         }
+      }
 
-        if (!visited.has(next) && path.length < factionTowers.length) {
-          visited.add(next);
-          path.push(next);
-          dfs(start, next, path, visited);
-          path.pop();
-          visited.delete(next);
+      if (lowlink.get(v) === indices.get(v)) {
+        const component: Tower[] = [];
+        while (stack.length > 0) {
+          const w = stack.pop()!;
+          onStack.delete(w);
+          component.push(w);
+          if (w === v) break;
+        }
+        if (component.length >= 3) {
+          sccs.push(component);
         }
       }
     };
 
     for (const tower of factionTowers) {
-      dfs(tower, tower, [tower], new Set([tower]));
+      if (!indices.has(tower)) {
+        strongConnect(tower);
+      }
     }
 
-    const count = uniqueCycles.size;
-    if (count === 0) {
-      return { count: 0, multiplier: 1 };
+    if (sccs.length === 0) {
+      return emptyInfo;
     }
 
+    const motorTowers = new Set<Tower>();
+    const uniqueCycles = new Set<string>();
+
+    const canonicalizeDirectedCycle = (path: Tower[]): string => {
+      let minIdx = 0;
+      for (let i = 1; i < path.length; i++) {
+        if (path[i].id < path[minIdx].id) {
+          minIdx = i;
+        }
+      }
+      const rotated: string[] = [];
+      for (let i = 0; i < path.length; i++) {
+        rotated.push(path[(minIdx + i) % path.length].id);
+      }
+      return rotated.join('->');
+    };
+
+    let dfsSteps = 0;
+    const maxDfsSteps = 450;
+
+    for (const component of sccs) {
+      const compSet = new Set(component);
+      for (const t of component) {
+        motorTowers.add(t);
+      }
+
+      if (uniqueCycles.size >= MAX_COUNTED_MOTORS) continue;
+
+      const sortedComp = [...component].sort((a, b) => a.id.localeCompare(b.id));
+      for (let startIdx = 0; startIdx < sortedComp.length; startIdx++) {
+        if (uniqueCycles.size >= MAX_COUNTED_MOTORS || dfsSteps >= maxDfsSteps) break;
+        const start = sortedComp[startIdx];
+        const allowed = new Set(sortedComp.slice(startIdx));
+
+        const dfs = (current: Tower, path: Tower[], visited: Set<Tower>) => {
+          if (uniqueCycles.size >= MAX_COUNTED_MOTORS || dfsSteps >= maxDfsSteps) return;
+          dfsSteps += 1;
+
+          for (const next of adjacency.get(current) ?? []) {
+            if (!compSet.has(next)) continue;
+            if (next === start && path.length >= 3) {
+              uniqueCycles.add(canonicalizeDirectedCycle(path));
+              continue;
+            }
+            if (!allowed.has(next) || visited.has(next)) continue;
+            visited.add(next);
+            path.push(next);
+            dfs(next, path, visited);
+            path.pop();
+            visited.delete(next);
+          }
+        };
+
+        dfs(start, [start], new Set([start]));
+      }
+    }
+
+    const count = Math.max(sccs.length, uniqueCycles.size);
     const multiplier = Math.min(
       MAX_MOTOR_MULTIPLIER,
       Number((BASE_MOTOR_MULTIPLIER + (count - 1) * EXTRA_MOTOR_BONUS).toFixed(2))
     );
 
-    return { count, multiplier };
+    return { count, multiplier, motorTowers };
   }
 
-  private updateSupplyRoutes(deltaSeconds: number) {
+  private updateSupplyRoutes(deltaSeconds: number, areEnemiesFrozen: boolean) {
     this.routesLine.clear();
 
     const keptRoutes: SupplyRoute[] = [];
@@ -600,6 +968,10 @@ export class BattleScene extends Phaser.Scene {
       this.routesLine.lineBetween(x1, y1, x2, y2);
       this.drawRouteArrow(x1, y1, x2, y2, baseColor);
 
+      if (areEnemiesFrozen && isEnemyFaction(route.faction)) {
+        return;
+      }
+
       route.sendCooldown += deltaSeconds;
       if (route.sendCooldown >= this.STREAM_INTERVAL_SEC) {
         route.sendCooldown = 0;
@@ -621,7 +993,8 @@ export class BattleScene extends Phaser.Scene {
         : FACTION_COLORS[from.faction] ?? 0xff941f;
     this.pulseTowerDispatch(from, pulseColor);
 
-    const troop = new Troop(this, from.x, from.y, from.faction, to);
+    const hasMotorBoost = from.hasMotor && to.faction === from.faction;
+    const troop = new Troop(this, from.x, from.y, from.faction, to, hasMotorBoost);
     this.troops.push(troop);
   }
 
@@ -706,34 +1079,52 @@ export class BattleScene extends Phaser.Scene {
 
   private runEnemyAI() {
     if (this.isGameOver || this.enemyFreezeRemainingSec > 0) return;
-    const minUnits = Math.max(8, Math.round(15 / this.currentDifficulty));
-    const enemyTowers = this.towers.filter((t) => isEnemyFaction(t.faction) && t.units >= minUnits);
-    if (enemyTowers.length === 0) return;
 
-    const attacker = Phaser.Utils.Array.GetRandom(enemyTowers);
+    const minUnits = Math.max(
+      AI_TUNING.absoluteMinUnits,
+      Math.round(AI_TUNING.baseMinUnitsToAttack / this.currentDifficulty)
+    );
+    const routesPerTurn =
+      this.currentDifficulty >= 1.3
+        ? AI_TUNING.routesPerTurnLate
+        : AI_TUNING.routesPerTurnEarly;
+
     const playerTowers = this.towers.filter((t) => t.faction === 'PLAYER');
-    const targets = this.towers.filter(
-      (t) => t.faction !== attacker.faction && !this.isPathBlockedByUnconqueredTower(attacker, t)
-    );
-    if (targets.length === 0) return;
 
-    const validPlayerTargets = playerTowers.filter(
-      (t) => !this.isPathBlockedByUnconqueredTower(attacker, t)
-    );
+    for (const enemyFaction of ENEMY_FACTIONS) {
+      const factionTowers = this.towers.filter(
+        (t) => t.faction === enemyFaction && t.units >= minUnits
+      );
+      if (factionTowers.length === 0) continue;
 
-    const playerLowTowers = validPlayerTargets.length > 0 && validPlayerTargets.length <= 1;
-    const focusPlayerChance = playerLowTowers
-      ? Math.min(0.85, 0.45 * this.currentDifficulty)
-      : Math.min(0.5, 0.2 * this.currentDifficulty);
+      const shuffledAttackers = Phaser.Utils.Array.Shuffle([...factionTowers]);
+      const attackers = shuffledAttackers.slice(0, routesPerTurn);
 
-    if (validPlayerTargets.length > 0 && Math.random() < focusPlayerChance) {
-      validPlayerTargets.sort((a, b) => a.units - b.units);
-      this.establishRoute(attacker, validPlayerTargets[0]);
-      return;
+      for (const attacker of attackers) {
+        const targets = this.towers.filter(
+          (t) => t.faction !== attacker.faction && !this.isPathBlockedByUnconqueredTower(attacker, t)
+        );
+        if (targets.length === 0) continue;
+
+        const validPlayerTargets = playerTowers.filter(
+          (t) => !this.isPathBlockedByUnconqueredTower(attacker, t)
+        );
+
+        const playerLowTowers = validPlayerTargets.length > 0 && validPlayerTargets.length <= 1;
+        const focusPlayerChance = playerLowTowers
+          ? Math.min(0.9, AI_TUNING.focusPlayerFinisherChance * this.currentDifficulty)
+          : Math.min(0.75, AI_TUNING.focusPlayerBaseChance * this.currentDifficulty);
+
+        if (validPlayerTargets.length > 0 && Math.random() < focusPlayerChance) {
+          validPlayerTargets.sort((a, b) => a.units - b.units);
+          this.establishRoute(attacker, validPlayerTargets[0]);
+          continue;
+        }
+
+        targets.sort((a, b) => a.units - b.units);
+        this.establishRoute(attacker, targets[0]);
+      }
     }
-
-    targets.sort((a, b) => a.units - b.units);
-    this.establishRoute(attacker, targets[0]);
   }
 
   private checkWinCondition() {
@@ -753,25 +1144,6 @@ export class BattleScene extends Phaser.Scene {
     if (playerTowers === 0 && playerTroops === 0) {
       this.isGameOver = true;
       this.game.events.emit('GAME_OVER', { victory: false });
-      return;
-    }
-
-    const enemyFactions: Faction[] = [
-      'ENEMY',
-      'ENEMY_YELLOW',
-      'ENEMY_GREEN',
-      'ENEMY_PURPLE',
-      'ENEMY_CYAN',
-    ];
-    for (const enemyFaction of enemyFactions) {
-      const ownedByEnemy = this.towers.filter((t) => t.faction === enemyFaction).length;
-      if (ownedByEnemy === totalTowers && playerTowers === 0 && playerTroops === 0) {
-        this.isGameOver = true;
-        this.game.events.emit('GAME_OVER', { victory: false });
-        return;
-      }
     }
   }
 }
-
-  

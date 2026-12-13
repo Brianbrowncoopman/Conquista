@@ -4,6 +4,7 @@ type AuthTab = 'LOGIN' | 'REGISTER' | 'RESET';
 
 interface WelcomeScreenProps {
   activePlayerLabel?: string;
+  initialGuestName?: string;
   onPlayAsGuest: (guestName?: string) => void;
   onLoginUser: (email: string, password: string) => Promise<void>;
   onRegisterUser: (email: string, password: string, username: string) => Promise<void>;
@@ -12,6 +13,7 @@ interface WelcomeScreenProps {
 
 export const WelcomeScreen = ({
   activePlayerLabel,
+  initialGuestName,
   onPlayAsGuest,
   onLoginUser,
   onRegisterUser,
@@ -19,7 +21,7 @@ export const WelcomeScreen = ({
 }: WelcomeScreenProps) => {
   const [showUserPanel, setShowUserPanel] = useState(false);
   const [tab, setTab] = useState<AuthTab>('LOGIN');
-  const [guestName, setGuestName] = useState('Invitado');
+  const [guestName, setGuestName] = useState(() => initialGuestName?.trim() || 'Invitado');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

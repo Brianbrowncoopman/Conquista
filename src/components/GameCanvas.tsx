@@ -44,6 +44,11 @@ export const GameCanvas = ({
         mode: Phaser.Scale.RESIZE,
         autoCenter: Phaser.Scale.CENTER_BOTH,
       },
+      callbacks: {
+        preBoot: (bootingGame) => {
+          bootingGame.registry.set('levelIndex', levelIndex);
+        },
+      },
       scene: [BattleScene],
     };
 
@@ -55,25 +60,16 @@ export const GameCanvas = ({
       onGameOverRef.current(data.victory);
     };
 
-    const notifySceneReady = () => {
-      const activeScene = game.scene.getScene('BattleScene') as BattleScene | undefined;
-      onSceneReadyRef.current?.(activeScene ?? null);
+    const handleSceneReadyEvent = (readyScene: BattleScene) => {
+      onSceneReadyRef.current?.(readyScene ?? null);
     };
 
-    const scene = game.scene.getScene('BattleScene') as BattleScene | undefined;
-    if (scene) {
-      scene.events.on(Phaser.Scenes.Events.CREATE, notifySceneReady);
-    }
-
     game.events.on('GAME_OVER', handleGameOverEvent);
-    game.scene.start('BattleScene', { levelIndex });
-    notifySceneReady();
+    game.events.on('BATTLE_SCENE_READY', handleSceneReadyEvent);
 
     return () => {
-      if (scene) {
-        scene.events.off(Phaser.Scenes.Events.CREATE, notifySceneReady);
-      }
       game.events.off('GAME_OVER', handleGameOverEvent);
+      game.events.off('BATTLE_SCENE_READY', handleSceneReadyEvent);
       onSceneReadyRef.current?.(null);
       onGameReadyRef.current?.(null);
       game.destroy(true);

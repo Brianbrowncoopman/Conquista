@@ -3,12 +3,14 @@ import type { Faction } from '../../types/game.types';
 import { FACTION_ACCENTS, FACTION_COLORS, type Tower } from './Tower';
 
 export class Troop extends Phaser.GameObjects.Container {
+  public static readonly SPEED = 130;
+
   public readonly faction: Faction;
   public readonly targetTower: Tower;
   public readonly targetTowerId: string;
+  public readonly hasMotorBoost: boolean;
 
   private bodyGraphics: Phaser.GameObjects.Graphics;
-  private speed = 130;
 
   constructor(
     scene: Phaser.Scene,
@@ -23,6 +25,7 @@ export class Troop extends Phaser.GameObjects.Container {
     this.faction = faction;
     this.targetTower = targetTower;
     this.targetTowerId = targetTower.id;
+    this.hasMotorBoost = hasMotorBoost;
 
     this.bodyGraphics = scene.add.graphics();
     this.add(this.bodyGraphics);
@@ -69,7 +72,7 @@ export class Troop extends Phaser.GameObjects.Container {
     if (dist <= 0.001) return;
 
     this.setRotation(Math.atan2(dy, dx));
-    const step = this.speed * deltaSeconds;
+    const step = Troop.SPEED * deltaSeconds;
     if (step >= dist) {
       this.setPosition(this.targetTower.x, this.targetTower.y);
       return;

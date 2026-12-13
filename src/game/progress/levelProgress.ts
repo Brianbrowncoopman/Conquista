@@ -10,14 +10,28 @@ export interface ProgressState {
   coins: number;
 }
 
-const STORAGE_KEY = 'conquista_100_progress_v2';
+const LEGACY_STORAGE_KEY = 'conquista_100_progress_v2';
+const GUEST_STORAGE_KEY = 'conquista_100_guest_progress_v2';
+const USER_STORAGE_PREFIX = 'conquista_100_user_progress_v2_';
 
-// Respaldo en memoria por si localStorage no está disponible
-let memoryFallback: ProgressState = {
-  unlockedLevel: 1,
-  completedLevels: [],
-  coins: INITIAL_COINS,
-};
+function resolveStorageKey(scope = 'guest'): string {
+  if (scope.startsWith('user:')) {
+    const uid = scope.slice(5).trim();
+    if (uid) return `${USER_STORAGE_PREFIX}${uid}`;
+  }
+  return GUEST_STORAGE_KEY;
+}
+
+// Respaldo en memoria por ámbito por si localStorage no está disponible
+const memoryFallbackByScope = new Map<string, ProgressState>();
+
+function getDefaultState(): ProgressState {
+  return {
+    unlockedLevel: 1,
+    completedLevels: [],
+    coins: INITIAL_COINS,
+  };
+}
 
 function sanitizeState(raw: Partial<ProgressState> | null | undefined): ProgressState {
   const unlocked =
@@ -50,51 +64,67 @@ function sanitizeState(raw: Partial<ProgressState> | null | undefined): Progress
   };
 }
 
-export function loadProgress(): ProgressState {
+export function loadProgress(scope = 'guest'): ProgressState {
+  const key = resolveStorageKey(scope);
+  const fallback = memoryFallbackByScope.get(key) ?? getDefaultState();
+
   try {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
+    let saved = window.localStorage.getItem(key);
+    // Migrar clave heredada solo una vez para el modo invitado
+    if (!saved && key === GUEST_STORAGE_KEY) {
+      const legacy = window.localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (legacy) {
+        saved = legacy;
+        window.localStorage.setItem(GUEST_STORAGE_KEY, legacy);
+      }
+    }
+
     if (!saved) {
       return {
-        ...memoryFallback,
-        completedLevels: [...memoryFallback.completedLevels],
+        ...fallback,
+        completedLevels: [...fallback.completedLevels],
       };
     }
     const parsed = sanitizeState(JSON.parse(saved));
-    memoryFallback = parsed;
+    memoryFallbackByScope.set(key, parsed);
     return { ...parsed, completedLevels: [...parsed.completedLevels] };
   } catch {
     return {
-      ...memoryFallback,
-      completedLevels: [...memoryFallback.completedLevels],
+      ...fallback,
+      completedLevels: [...fallback.completedLevels],
     };
   }
 }
 
-export function saveProgress(state: ProgressState): ProgressState {
+export function saveProgress(state: ProgressState, scope = 'guest'): ProgressState {
+  const key = resolveStorageKey(scope);
   const clean = sanitizeState(state);
-  memoryFallback = { ...clean, completedLevels: [...clean.completedLevels] };
+  memoryFallbackByScope.set(key, { ...clean, completedLevels: [...clean.completedLevels] });
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(clean));
+    window.localStorage.setItem(key, JSON.stringify(clean));
   } catch {
-    // Si falla localStorage, sigue funcionando en memoryFallback
+    // Si falla localStorage, sigue funcionando en memoryFallbackByScope
   }
   return { ...clean, completedLevels: [...clean.completedLevels] };
 }
 
-export function spendCoinsProgress(amount: number): ProgressState {
-  const current = loadProgress();
+export function spendCoinsProgress(amount: number, scope = 'guest'): ProgressState {
+  const current = loadProgress(scope);
   const cost = Math.max(0, Math.floor(amount));
   if (current.coins < cost) {
     return current;
   }
-  return saveProgress({
-    ...current,
-    coins: current.coins - cost,
-  });
+  return saveProgress(
+    {
+      ...current,
+      coins: current.coins - cost,
+    },
+    scope
+  );
 }
 
-export function completeLevelProgress(levelNumber: number): ProgressState {
-  const current = loadProgress();
+export function completeLevelProgress(levelNumber: number, scope = 'guest'): ProgressState {
+  const current = loadProgress(scope);
   const completedSet = new Set(current.completedLevels);
 
   if (levelNumber >= 1 && levelNumber <= TOTAL_LEVELS) {
@@ -106,25 +136,27 @@ export function completeLevelProgress(levelNumber: number): ProgressState {
       ? Math.min(TOTAL_LEVELS, levelNumber + 1)
       : current.unlockedLevel;
 
-  return saveProgress({
-    unlockedLevel: nextUnlocked,
-    completedLevels: Array.from(completedSet),
-    coins: current.coins + VICTORY_COINS_REWARD,
-  });
+  return saveProgress(
+    {
+      unlockedLevel: nextUnlocked,
+      completedLevels: Array.from(completedSet),
+      coins: current.coins + VICTORY_COINS_REWARD,
+    },
+    scope
+  );
 }
 
-export function applyDefeatCoinsPenalty(): ProgressState {
-  const current = loadProgress();
-  return saveProgress({
-    ...current,
-    coins: Math.max(0, current.coins - DEFEAT_COINS_PENALTY),
-  });
+export function applyDefeatCoinsPenalty(scope = 'guest'): ProgressState {
+  const current = loadProgress(scope);
+  return saveProgress(
+    {
+      ...current,
+      coins: Math.max(0, current.coins - DEFEAT_COINS_PENALTY),
+    },
+    scope
+  );
 }
 
-export function resetAllProgress(): ProgressState {
-  return saveProgress({
-    unlockedLevel: 1,
-    completedLevels: [],
-    coins: INITIAL_COINS,
-  });
+export function resetAllProgress(scope = 'guest'): ProgressState {
+  return saveProgress(getDefaultState(), scope);
 }

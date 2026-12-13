@@ -2,10 +2,10 @@ export type Faction = 'PLAYER' | 'ENEMY' | 'ENEMY_YELLOW' | 'ENEMY_GREEN' | 'NEU
 
 export interface TowerLevelConfig {
   level: 1 | 2 | 3 | 4 | 5;
-  maxUnits : number;   //unidades maximas
-  spawnRate: number;   //unidades generadas por tiempo
-  evolutionThreshold: number;  //valor de unidades para upgrade
-  radius: number;   //tamaño visual( temporal hasta el sprite)
+  maxUnits: number; // unidades máximas
+  spawnRate: number; // unidades generadas por segundo
+  evolutionThreshold: number; // unidades para subir de nivel
+  radius: number; // radio base visual
 }
 
 export interface TowerData {

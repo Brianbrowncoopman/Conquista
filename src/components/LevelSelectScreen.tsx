@@ -27,6 +27,36 @@ const TOP_PADDING_Y = 48;
 const BOTTOM_PADDING_Y = 60;
 const SPRITE_COLS = 4;
 
+let cachedTowerSprites: string[] | null = null;
+let towerSpritesPromise: Promise<string[]> | null = null;
+
+function loadCachedTowerSprites(): Promise<string[]> {
+  if (cachedTowerSprites) {
+    return Promise.resolve(cachedTowerSprites);
+  }
+  if (towerSpritesPromise) {
+    return towerSpritesPromise;
+  }
+
+  towerSpritesPromise = new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const frames = buildCleanFourTowers(img);
+        cachedTowerSprites = frames;
+        resolve(frames);
+      } catch {
+        resolve([]);
+      }
+    };
+    img.onerror = () => resolve([]);
+    img.src = SPRITE_SHEET_SRC;
+  });
+
+  return towerSpritesPromise;
+}
+
 function computeSnakeNodes(): NodeCoords[] {
   const nodes: NodeCoords[] = [];
   const lanePercents = [13, 31.5, 50, 68.5, 87];
@@ -182,7 +212,7 @@ export const LevelSelectScreen = ({
 }: LevelSelectScreenProps) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [mapImageLoaded, setMapImageLoaded] = useState(true);
-  const [towerSprites, setTowerSprites] = useState<string[]>([]);
+  const [towerSprites, setTowerSprites] = useState<string[]>(() => cachedTowerSprites ?? []);
 
   const completedSet = useMemo(() => new Set(completedLevels), [completedLevels]);
   const progressPercent = Math.round((completedLevels.length / TOTAL_LEVELS) * 100);
@@ -192,17 +222,16 @@ export const LevelSelectScreen = ({
   const canvasHeight = TOP_PADDING_Y + (totalRows - 1) * ROW_HEIGHT_PX + BOTTOM_PADDING_Y;
 
   useEffect(() => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      try {
-        const frames = buildCleanFourTowers(img);
+    if (cachedTowerSprites) return;
+    let active = true;
+    void loadCachedTowerSprites().then((frames) => {
+      if (active) {
         setTowerSprites(frames);
-      } catch {
-        setTowerSprites([]);
       }
+    });
+    return () => {
+      active = false;
     };
-    img.src = SPRITE_SHEET_SRC;
   }, []);
 
   useEffect(() => {

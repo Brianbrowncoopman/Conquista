@@ -1,0 +1,34 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /players/{userId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+
+      // Creación inicial: el cliente no puede iniciar con isAdFree = true
+      allow create: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.username is string
+        && request.resource.data.unlockedLevel is int
+        && request.resource.data.unlockedLevel >= 1
+        && request.resource.data.unlockedLevel <= 100
+        && request.resource.data.completedLevels is list
+        && request.resource.data.coins is int
+        && request.resource.data.coins >= 0
+        && request.resource.data.isAdFree == false;
+
+      // Actualización de progreso: isAdFree queda bloqueado para modificaciones desde cliente
+      // (debe actualizarse desde un backend / Cloud Function tras verificar el recibo de Play Billing).
+      allow update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.username is string
+        && request.resource.data.unlockedLevel is int
+        && request.resource.data.unlockedLevel >= 1
+        && request.resource.data.unlockedLevel <= 100
+        && request.resource.data.completedLevels is list
+        && request.resource.data.coins is int
+        && request.resource.data.coins >= 0
+        && request.resource.data.isAdFree == resource.data.isAdFree;
+    }
+  }
+}

@@ -15,12 +15,28 @@ export const AdVideoModal = ({
   onCompleteAd,
   onGoPremium,
 }: AdVideoModalProps) => {
+  if (!isOpen) return null;
+
+  return (
+    <AdVideoModalBody
+      key={`${outcome}-${durationSeconds}`}
+      outcome={outcome}
+      durationSeconds={durationSeconds}
+      onCompleteAd={onCompleteAd}
+      onGoPremium={onGoPremium}
+    />
+  );
+};
+
+const AdVideoModalBody = ({
+  outcome,
+  durationSeconds,
+  onCompleteAd,
+  onGoPremium,
+}: Omit<AdVideoModalProps, 'isOpen'>) => {
   const [secondsLeft, setSecondsLeft] = useState(durationSeconds);
 
   useEffect(() => {
-    if (!isOpen) return;
-    setSecondsLeft(durationSeconds);
-
     const timer = window.setInterval(() => {
       setSecondsLeft((prev) => {
         if (prev <= 1) {
@@ -32,9 +48,7 @@ export const AdVideoModal = ({
     }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [isOpen, durationSeconds]);
-
-  if (!isOpen) return null;
+  }, [durationSeconds]);
 
   return (
     <div className="endgame-backdrop">

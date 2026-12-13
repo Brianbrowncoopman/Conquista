@@ -4,6 +4,7 @@ import {
   sendPasswordResetEmail,
   signOut,
   onAuthStateChanged,
+  updateProfile,
   type User,
   type NextOrObserver,
 } from 'firebase/auth';
@@ -24,6 +25,8 @@ export interface CloudPlayerProfile extends ProgressState {
   updatedAt: number;
 }
 
+let pendingRegistration: { email: string; username: string } | null = null;
+
 export function resolveAccountTier(isLoggedIn: boolean, isAdFree: boolean): AccountTier {
   if (!isLoggedIn) return 'GUEST';
   return isAdFree ? 'PREMIUM' : 'REGISTERED';
@@ -40,8 +43,16 @@ export async function loadOrCreatePlayerProfile(
   const playerRef = doc(db, 'players', user.uid);
   const snapshot = await getDoc(playerRef);
 
+  const pendingMatch =
+    pendingRegistration &&
+    user.email?.toLowerCase() === pendingRegistration.email
+      ? pendingRegistration.username
+      : undefined;
+
+  const resolvedPreferred = preferredUsername?.trim() || pendingMatch;
+
   const fallbackUsername =
-    preferredUsername?.trim() ||
+    resolvedPreferred ||
     user.displayName?.trim() ||
     user.email?.split('@')[0] ||
     'Jugador';
@@ -62,9 +73,10 @@ export async function loadOrCreatePlayerProfile(
   const raw = snapshot.data() as Partial<CloudPlayerProfile>;
   return {
     username:
-      typeof raw.username === 'string' && raw.username.trim()
+      resolvedPreferred ||
+      (typeof raw.username === 'string' && raw.username.trim()
         ? raw.username.trim()
-        : fallbackUsername,
+        : fallbackUsername),
     unlockedLevel: typeof raw.unlockedLevel === 'number' ? raw.unlockedLevel : 1,
     completedLevels: Array.isArray(raw.completedLevels) ? raw.completedLevels : [],
     coins: typeof raw.coins === 'number' ? raw.coins : INITIAL_COINS,
@@ -90,9 +102,20 @@ export async function registerWithEmail(
   user: User;
   profile: CloudPlayerProfile;
 }> {
-  const credential = await createUserWithEmailAndPassword(auth, email, password);
-  const profile = await loadOrCreatePlayerProfile(credential.user, username);
-  return { user: credential.user, profile };
+  const cleanUsername = username.trim() || 'Jugador';
+  pendingRegistration = {
+    email: email.trim().toLowerCase(),
+    username: cleanUsername,
+  };
+
+  try {
+    const credential = await createUserWithEmailAndPassword(auth, email, password);
+    await updateProfile(credential.user, { displayName: cleanUsername }).catch(() => {});
+    const profile = await loadOrCreatePlayerProfile(credential.user, cleanUsername);
+    return { user: credential.user, profile };
+  } finally {
+    pendingRegistration = null;
+  }
 }
 
 export async function resetPlayerPassword(email: string): Promise<void> {
@@ -106,8 +129,7 @@ export async function logoutFromFirebase(): Promise<void> {
 export async function savePlayerProgressToCloud(
   uid: string,
   username: string,
-  progress: ProgressState,
-  isAdFree: boolean
+  progress: ProgressState
 ): Promise<void> {
   const playerRef = doc(db, 'players', uid);
   await setDoc(
@@ -117,7 +139,6 @@ export async function savePlayerProgressToCloud(
       unlockedLevel: progress.unlockedLevel,
       completedLevels: progress.completedLevels,
       coins: progress.coins,
-      isAdFree,
       updatedAt: Date.now(),
     },
     { merge: true }

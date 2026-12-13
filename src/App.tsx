@@ -6,7 +6,8 @@ import { WelcomeScreen } from './components/WelcomeScreen';
 import { SplashScreen } from './components/SplashScreen';
 import { AdVideoModal } from './components/AdVideoModal';
 import { PremiumModal } from './components/PremiumModal';
-import { getDifficultyForLevel, getEnemyCountForLevel, LEVEL_PRESETS } from './game/config/levelGenerator';
+import { LevelOneTutorialModal } from './components/LevelOneTutorialModal';
+import { getEnemyCountForLevel, LEVEL_PRESETS } from './game/config/levelGenerator';
 import {
   applyDefeatCoinsPenalty,
   completeLevelProgress,
@@ -47,6 +48,7 @@ const POWER_COSTS = {
 } as const;
 
 const GUEST_NAME_STORAGE_KEY = 'conquista_guest_name_v1';
+const TUTORIAL_SEEN_STORAGE_KEY = 'conquista_level1_tutorial_seen_v1';
 
 type PendingEndgameAction = 'NEXT_LEVEL' | 'RESTART' | 'MENU';
 
@@ -59,9 +61,27 @@ function loadSavedGuestName(): string {
   }
 }
 
+function hasSeenLevelOneTutorial(): boolean {
+  try {
+    return window.localStorage.getItem(TUTORIAL_SEEN_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function markLevelOneTutorialSeen(): void {
+  try {
+    window.localStorage.setItem(TUTORIAL_SEEN_STORAGE_KEY, 'true');
+  } catch {
+    // Ignorar si localStorage no está disponible
+  }
+}
+
 export function App() {
   const [showSplash, setShowSplash] = useState<boolean>(true);
-  const [progress, setProgress] = useState<ProgressState>(() => loadProgress());
+  const [userId, setUserId] = useState<string | null>(null);
+  const storageScope = userId ? `user:${userId}` : 'guest';
+  const [progress, setProgress] = useState<ProgressState>(() => loadProgress('guest'));
   const [screen, setScreen] = useState<'WELCOME' | 'MENU' | 'BATTLE'>('WELCOME');
   const [levelIndex, setLevelIndex] = useState(0);
   const [status, setStatus] = useState<'PLAYING' | 'VICTORY' | 'DEFEAT'>('PLAYING');
@@ -69,8 +89,8 @@ export function App() {
   const [battleScene, setBattleScene] = useState<BattleScene | null>(null);
   const [phaserGame, setPhaserGame] = useState<Phaser.Game | null>(null);
   const [freezeLeft, setFreezeLeft] = useState(0);
+  const [isTutorialOpen, setIsTutorialOpen] = useState<boolean>(false);
 
-  const [userId, setUserId] = useState<string | null>(null);
   const [username, setUsername] = useState<string>(() => loadSavedGuestName());
   const [isAdFree, setIsAdFree] = useState<boolean>(false);
   const [isPremiumModalOpen, setIsPremiumModalOpen] = useState<boolean>(false);
@@ -95,7 +115,11 @@ export function App() {
         ? 'Registrado'
         : 'Invitado';
 
+  const showTierSeparately =
+    tierLabel.toLowerCase() !== username.trim().toLowerCase();
+
   const currentPreset = LEVEL_PRESETS[levelIndex] || LEVEL_PRESETS[0];
+  const enemyCount = getEnemyCountForLevel(currentPreset.id);
 
   const handleFinishSplash = useCallback(() => {
     setShowSplash(false);
@@ -106,19 +130,25 @@ export function App() {
       if (!firebaseUser) {
         setUserId(null);
         setIsAdFree(false);
+        setUsername(loadSavedGuestName());
+        setProgress(loadProgress('guest'));
         return;
       }
 
+      const userScope = `user:${firebaseUser.uid}`;
       setUserId(firebaseUser.uid);
       try {
         const profile = await loadOrCreatePlayerProfile(firebaseUser);
         setUsername(profile.username);
         setIsAdFree(profile.isAdFree);
-        const synced = saveProgress({
-          unlockedLevel: profile.unlockedLevel,
-          completedLevels: profile.completedLevels,
-          coins: profile.coins,
-        });
+        const synced = saveProgress(
+          {
+            unlockedLevel: profile.unlockedLevel,
+            completedLevels: profile.completedLevels,
+            coins: profile.coins,
+          },
+          userScope
+        );
         setProgress(synced);
       } catch {
         const displayFallback =
@@ -126,6 +156,7 @@ export function App() {
           firebaseUser.email?.split('@')[0] ||
           'Jugador';
         setUsername(displayFallback);
+        setProgress(loadProgress(userScope));
       }
     });
 
@@ -133,15 +164,24 @@ export function App() {
   }, []);
 
   const persistProgressForCurrentPlayer = useCallback(
-    async (nextProgress: ProgressState, nextUsername = username, nextAdFree = isAdFree) => {
-      saveProgress(nextProgress);
-      setProgress(nextProgress);
+    async (
+      nextProgress: ProgressState,
+      nextUsername = username,
+      targetScope = storageScope,
+      targetUid = userId
+    ) => {
+      const saved = saveProgress(nextProgress, targetScope);
+      setProgress(saved);
 
-      if (userId) {
-        await savePlayerProgressToCloud(userId, nextUsername, nextProgress, nextAdFree);
+      if (targetUid) {
+        try {
+          await savePlayerProgressToCloud(targetUid, nextUsername, saved);
+        } catch (err) {
+          console.warn('No se pudo sincronizar el progreso en la nube:', err);
+        }
       }
     },
-    [userId, username, isAdFree]
+    [userId, username, storageScope]
   );
 
   const resolveActiveBattleScene = useCallback((): BattleScene | null => {
@@ -155,9 +195,28 @@ export function App() {
     return fromGame ?? battleScene ?? null;
   }, [phaserGame, battleScene]);
 
+  // Pausa/reanuda la escena de Phaser mientras el modal del tutorial esté abierto
+  useEffect(() => {
+    if (screen !== 'BATTLE') return;
+
+    const sceneInstance =
+      (phaserGame?.scene.getScene('BattleScene') as BattleScene | undefined) ??
+      battleScene;
+
+    if (!sceneInstance || !sceneInstance.scene) return;
+
+    if (isTutorialOpen) {
+      if (sceneInstance.scene.isActive()) {
+        sceneInstance.scene.pause();
+      }
+    } else if (sceneInstance.scene.isPaused()) {
+      sceneInstance.scene.resume();
+    }
+  }, [screen, isTutorialOpen, phaserGame, battleScene]);
+
+  // Actualiza el contador visual de congelamiento solo mientras se está en batalla
   useEffect(() => {
     if (screen !== 'BATTLE') {
-      setFreezeLeft(0);
       return;
     }
 
@@ -182,18 +241,22 @@ export function App() {
     } catch {
       // Ignorar si localStorage no está disponible
     }
-    const localState = loadProgress();
+    const localState = loadProgress('guest');
     setProgress(localState);
     setScreen('MENU');
   };
 
   const handleLoginUser = async (email: string, password: string) => {
     const { user, profile } = await loginWithEmail(email, password);
-    const syncedProgress = saveProgress({
-      unlockedLevel: profile.unlockedLevel,
-      completedLevels: profile.completedLevels,
-      coins: profile.coins,
-    });
+    const userScope = `user:${user.uid}`;
+    const syncedProgress = saveProgress(
+      {
+        unlockedLevel: profile.unlockedLevel,
+        completedLevels: profile.completedLevels,
+        coins: profile.coins,
+      },
+      userScope
+    );
     setUserId(user.uid);
     setUsername(profile.username);
     setIsAdFree(profile.isAdFree);
@@ -207,11 +270,15 @@ export function App() {
     desiredUsername: string
   ) => {
     const { user, profile } = await registerWithEmail(email, password, desiredUsername);
-    const syncedProgress = saveProgress({
-      unlockedLevel: profile.unlockedLevel,
-      completedLevels: profile.completedLevels,
-      coins: profile.coins,
-    });
+    const userScope = `user:${user.uid}`;
+    const syncedProgress = saveProgress(
+      {
+        unlockedLevel: profile.unlockedLevel,
+        completedLevels: profile.completedLevels,
+        coins: profile.coins,
+      },
+      userScope
+    );
     setUserId(user.uid);
     setUsername(profile.username);
     setIsAdFree(profile.isAdFree);
@@ -227,10 +294,16 @@ export function App() {
     if (userId) {
       await logoutFromFirebase();
     }
+    setUserId(null);
+    setIsAdFree(false);
+    setUsername(loadSavedGuestName());
+    setProgress(loadProgress('guest'));
     setStatus('PLAYING');
+    setFreezeLeft(0);
     setBattleScene(null);
     setPhaserGame(null);
     setIsPremiumModalOpen(false);
+    setIsTutorialOpen(false);
     setAdModalState((prev) => ({ ...prev, isOpen: false, pendingAction: null }));
     setScreen('WELCOME');
   };
@@ -241,72 +314,84 @@ export function App() {
 
     setLevelIndex(selectedIndex);
     setStatus('PLAYING');
+    setFreezeLeft(0);
     setBattleScene(null);
     setPhaserGame(null);
     setGameKey((prev) => prev + 1);
     setScreen('BATTLE');
+
+    if (selectedIndex === 0 && !hasSeenLevelOneTutorial()) {
+      setIsTutorialOpen(true);
+    } else {
+      setIsTutorialOpen(false);
+    }
+  };
+
+  const handleCloseTutorial = () => {
+    markLevelOneTutorialSeen();
+    setIsTutorialOpen(false);
   };
 
   const handleGameOver = useCallback(
     async (victory: boolean) => {
       if (victory) {
         const completedLevelNumber = levelIndex + 1;
-        const updated = completeLevelProgress(completedLevelNumber);
-        await persistProgressForCurrentPlayer(updated);
+        const updated = completeLevelProgress(completedLevelNumber, storageScope);
         setStatus('VICTORY');
-      } else {
-        const updated = applyDefeatCoinsPenalty();
         await persistProgressForCurrentPlayer(updated);
+      } else {
+        const updated = applyDefeatCoinsPenalty(storageScope);
         setStatus('DEFEAT');
+        await persistProgressForCurrentPlayer(updated);
       }
     },
-    [levelIndex, persistProgressForCurrentPlayer]
+    [levelIndex, storageScope, persistProgressForCurrentPlayer]
   );
 
   const handleSpendCoins = async (cost: number) => {
-    const updated = spendCoinsProgress(cost);
+    const updated = spendCoinsProgress(cost, storageScope);
     await persistProgressForCurrentPlayer(updated);
   };
 
   const handleFreezeEnemy = () => {
-    if (progress.coins < POWER_COSTS.FREEZE) return;
-    void handleSpendCoins(POWER_COSTS.FREEZE);
-    setFreezeLeft(7);
-
+    if (status !== 'PLAYING' || progress.coins < POWER_COSTS.FREEZE) return;
     const activeScene = resolveActiveBattleScene();
-    if (activeScene && typeof activeScene.freezeEnemies === 'function') {
-      activeScene.freezeEnemies(7);
-    } else {
-      phaserGame?.events.emit('POWER_FREEZE');
+    if (!activeScene || activeScene.isFinished()) return;
+
+    if (activeScene.freezeEnemies(7)) {
+      setFreezeLeft(7);
+      void handleSpendCoins(POWER_COSTS.FREEZE);
     }
   };
 
   const handleDamageEnemy = () => {
-    if (progress.coins < POWER_COSTS.DAMAGE_ENEMY) return;
-    void handleSpendCoins(POWER_COSTS.DAMAGE_ENEMY);
-
+    if (status !== 'PLAYING' || progress.coins < POWER_COSTS.DAMAGE_ENEMY) return;
     const activeScene = resolveActiveBattleScene();
-    if (activeScene && typeof activeScene.damageEnemyTowers === 'function') {
-      activeScene.damageEnemyTowers(10);
-    } else {
-      phaserGame?.events.emit('POWER_DAMAGE_ENEMY');
+    if (!activeScene || activeScene.isFinished()) return;
+
+    if (activeScene.damageEnemyTowers(10)) {
+      void handleSpendCoins(POWER_COSTS.DAMAGE_ENEMY);
     }
   };
 
   const handleReinforceWeakest = () => {
-    if (progress.coins < POWER_COSTS.REINFORCE_WEAKEST) return;
-    void handleSpendCoins(POWER_COSTS.REINFORCE_WEAKEST);
-
+    if (status !== 'PLAYING' || progress.coins < POWER_COSTS.REINFORCE_WEAKEST) return;
     const activeScene = resolveActiveBattleScene();
-    if (activeScene && typeof activeScene.reinforceLowestPlayerTower === 'function') {
-      activeScene.reinforceLowestPlayerTower(15);
-    } else {
-      phaserGame?.events.emit('POWER_REINFORCE_WEAKEST');
+    if (!activeScene || activeScene.isFinished()) return;
+
+    if (activeScene.reinforceLowestPlayerTower(10)) {
+      void handleSpendCoins(POWER_COSTS.REINFORCE_WEAKEST);
     }
   };
 
   const restartLevel = () => {
     setStatus('PLAYING');
+    setFreezeLeft(0);
+    const activeScene = resolveActiveBattleScene();
+    if (activeScene && typeof activeScene.restartLevel === 'function') {
+      activeScene.restartLevel();
+      return;
+    }
     setBattleScene(null);
     setPhaserGame(null);
     setGameKey((prev) => prev + 1);
@@ -316,6 +401,7 @@ export function App() {
     const nextIdx = Math.min(LEVEL_PRESETS.length - 1, levelIndex + 1);
     setLevelIndex(nextIdx);
     setStatus('PLAYING');
+    setFreezeLeft(0);
     setBattleScene(null);
     setPhaserGame(null);
     setGameKey((prev) => prev + 1);
@@ -323,8 +409,10 @@ export function App() {
 
   const handleBackToMenu = () => {
     setStatus('PLAYING');
+    setFreezeLeft(0);
     setBattleScene(null);
     setPhaserGame(null);
+    setIsTutorialOpen(false);
     setScreen('MENU');
   };
 
@@ -378,7 +466,6 @@ export function App() {
     const result = await purchaseConquistaPremium(userId);
     if (result.isAdFree) {
       setIsAdFree(true);
-      await persistProgressForCurrentPlayer(progress, username, true);
     }
     return { success: result.success, message: result.message };
   };
@@ -387,13 +474,12 @@ export function App() {
     const result = await restoreConquistaPurchases(userId, isAdFree);
     if (result.isAdFree) {
       setIsAdFree(true);
-      await persistProgressForCurrentPlayer(progress, username, true);
     }
     return { success: result.success, message: result.message };
   };
 
   const handleResetProgress = async () => {
-    const fresh = resetAllProgress();
+    const fresh = resetAllProgress(storageScope);
     await persistProgressForCurrentPlayer(fresh);
     setLevelIndex(0);
   };
@@ -409,7 +495,7 @@ export function App() {
       )}
 
       <header className="app-header">
-        <div>
+        <div className="app-header__info">
           <h1 className="app-header__title">
             {screen === 'WELCOME'
               ? 'Conquista'
@@ -418,26 +504,43 @@ export function App() {
                 : `Nivel ${currentPreset.id}`}
           </h1>
           <p className="app-header__meta">
-            <span className="app-header__badge">{username}</span> •{' '}
-            <span className="app-header__badge">{tierLabel}</span> •{' '}
-            <span className="app-header__badge">{progress.coins}m</span>
+            <span className="app-header__badge">{username}</span>
+            {showTierSeparately && (
+              <>
+                {' '}• <span className="app-header__badge">{tierLabel}</span>
+              </>
+            )}
             {screen === 'BATTLE' && (
               <>
-                {' '}• <span className="app-header__badge">x{getDifficultyForLevel(currentPreset.id)}</span> •{' '}
-                <span className="app-header__badge">{getEnemyCountForLevel(currentPreset.id)} riv.</span>
+                {' '}•{' '}
+                <span className="app-header__badge">
+                  {enemyCount === 1 ? '1 rival' : `${enemyCount} rivales`}
+                </span>
               </>
             )}
           </p>
         </div>
 
         <div className="app-header__actions">
+          {screen === 'BATTLE' && levelIndex === 0 && (
+            <button
+              type="button"
+              onClick={() => setIsTutorialOpen(true)}
+              title="Ver tutorial del juego"
+              aria-label="Ver tutorial del juego"
+              className="btn-back-levels btn-tutorial-help"
+            >
+              ?
+            </button>
+          )}
+
           {screen === 'BATTLE' && (
             <button
               type="button"
               onClick={handleBackToMenu}
               className="btn-back-levels"
             >
-              ← Niveles
+              Niveles
             </button>
           )}
 
@@ -466,6 +569,7 @@ export function App() {
       {screen === 'WELCOME' ? (
         <WelcomeScreen
           activePlayerLabel={`${username} (${tierLabel})`}
+          initialGuestName={loadSavedGuestName()}
           onPlayAsGuest={handlePlayAsGuest}
           onLoginUser={handleLoginUser}
           onRegisterUser={handleRegisterUser}
@@ -491,60 +595,56 @@ export function App() {
                 <button
                   type="button"
                   onClick={handleFreezeEnemy}
-                  disabled={progress.coins < POWER_COSTS.FREEZE}
+                  disabled={status !== 'PLAYING' || progress.coins < POWER_COSTS.FREEZE}
                   title="Congelar enemigos 7s (50 monedas)"
                   aria-label={`Congelar enemigos 7 segundos, costo ${POWER_COSTS.FREEZE} monedas`}
                   className="tactical-power-btn tactical-power-btn--freeze"
                 >
-                  <span className="tactical-power-btn__icon-wrap">
+                  <span className="tactical-power-btn__icon-wrap tactical-power-btn__icon-wrap--ice">
                     <svg
                       viewBox="0 0 24 24"
-                      className="tactical-power-btn__svg"
+                      className="tactical-power-btn__ice-svg"
                       fill="none"
                       stroke="currentColor"
-                      strokeWidth="2"
+                      strokeWidth="2.4"
                       strokeLinecap="round"
                       strokeLinejoin="round"
                     >
                       <line x1="12" y1="2" x2="12" y2="22" />
                       <line x1="2" y1="12" x2="22" y2="12" />
-                      <path d="m17 7-5 5-5-5" />
-                      <path d="m7 17 5-5 5 5" />
-                      <path d="m17 17-5-5-5 5" />
-                      <path d="m7 7 5 5 5-5" />
+                      <line x1="4.93" y1="4.93" x2="19.07" y2="19.07" />
+                      <line x1="19.07" y1="4.93" x2="4.93" y2="19.07" />
+                      <polyline points="9 5 12 2 15 5" />
+                      <polyline points="9 19 12 22 15 19" />
+                      <polyline points="5 9 2 12 5 15" />
+                      <polyline points="19 9 22 12 19 15" />
                     </svg>
                   </span>
-                  <span className="tactical-power-btn__info">
-                    <span className="tactical-power-btn__label">
-                      {freezeLeft > 0 ? `${freezeLeft}s` : '7s'}
-                    </span>
-                    <span className="tactical-power-btn__cost">{POWER_COSTS.FREEZE}m</span>
+                  <span className="tactical-power-btn__cost">
+                    {freezeLeft > 0 ? `${freezeLeft}s` : `${POWER_COSTS.FREEZE}m`}
                   </span>
                 </button>
 
                 <button
                   type="button"
                   onClick={handleDamageEnemy}
-                  disabled={progress.coins < POWER_COSTS.DAMAGE_ENEMY}
-                  title="Restar 10 unidades a torres enemigas (60 monedas)"
-                  aria-label={`Restar 10 unidades a enemigos, costo ${POWER_COSTS.DAMAGE_ENEMY} monedas`}
+                  disabled={status !== 'PLAYING' || progress.coins < POWER_COSTS.DAMAGE_ENEMY}
+                  title="Restar 10 unidades a la torre más fuerte de cada facción enemiga (60 monedas)"
+                  aria-label={`Restar 10 unidades a torre enemiga más fuerte, costo ${POWER_COSTS.DAMAGE_ENEMY} monedas`}
                   className="tactical-power-btn tactical-power-btn--damage"
                 >
-                  <span className="tactical-power-btn__icon-wrap">
+                  <span className="tactical-power-btn__icon-wrap tactical-power-btn__icon-wrap--troop">
                     <svg
                       viewBox="0 0 24 24"
                       className="tactical-power-btn__svg"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
+                      fill="currentColor"
                     >
-                      <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
+                      <circle cx="12" cy="6.5" r="3.2" />
+                      <path d="M5.5 19.5c0-3.2 2.9-5.5 6.5-5.5s6.5 2.3 6.5 5.5v1h-13v-1z" />
                     </svg>
                   </span>
                   <span className="tactical-power-btn__info">
-                    <span className="tactical-power-btn__label">-10u</span>
+                    <span className="tactical-power-btn__label">-10</span>
                     <span className="tactical-power-btn__cost">{POWER_COSTS.DAMAGE_ENEMY}m</span>
                   </span>
                 </button>
@@ -552,28 +652,23 @@ export function App() {
                 <button
                   type="button"
                   onClick={handleReinforceWeakest}
-                  disabled={progress.coins < POWER_COSTS.REINFORCE_WEAKEST}
-                  title="Sumar 15 unidades a tu torre con menor tropa (70 monedas)"
-                  aria-label={`Sumar 15 unidades a menor torre aliada, costo ${POWER_COSTS.REINFORCE_WEAKEST} monedas`}
+                  disabled={status !== 'PLAYING' || progress.coins < POWER_COSTS.REINFORCE_WEAKEST}
+                  title="Sumar 10 unidades a tu torre con menor tropa (70 monedas)"
+                  aria-label={`Sumar 10 unidades a tu torre más débil, costo ${POWER_COSTS.REINFORCE_WEAKEST} monedas`}
                   className="tactical-power-btn tactical-power-btn--reinforce"
                 >
-                  <span className="tactical-power-btn__icon-wrap">
+                  <span className="tactical-power-btn__icon-wrap tactical-power-btn__icon-wrap--troop">
                     <svg
                       viewBox="0 0 24 24"
                       className="tactical-power-btn__svg"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
+                      fill="currentColor"
                     >
-                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                      <path d="m9 12 3-3 3 3" />
-                      <path d="M12 9v6" />
+                      <circle cx="12" cy="6.5" r="3.2" />
+                      <path d="M5.5 19.5c0-3.2 2.9-5.5 6.5-5.5s6.5 2.3 6.5 5.5v1h-13v-1z" />
                     </svg>
                   </span>
                   <span className="tactical-power-btn__info">
-                    <span className="tactical-power-btn__label">+15u</span>
+                    <span className="tactical-power-btn__label">+10</span>
                     <span className="tactical-power-btn__cost">{POWER_COSTS.REINFORCE_WEAKEST}m</span>
                   </span>
                 </button>
@@ -652,6 +747,13 @@ export function App() {
             </div>
           )}
         </div>
+      )}
+
+      {isTutorialOpen && (
+        <LevelOneTutorialModal
+          isOpen={isTutorialOpen}
+          onClose={handleCloseTutorial}
+        />
       )}
 
       <AdVideoModal

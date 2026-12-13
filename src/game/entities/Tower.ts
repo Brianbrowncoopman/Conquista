@@ -1,5 +1,13 @@
 import Phaser from 'phaser';
-import type { Faction, TowerData } from '../../types/game.types';
+import type { Faction, TowerData, TowerLevelConfig } from '../../types/game.types';
+
+export const TOWER_LEVEL_CONFIGS: Record<1 | 2 | 3 | 4 | 5, TowerLevelConfig> = {
+  1: { level: 1, maxUnits: 40, spawnRate: 0.85, evolutionThreshold: 30, radius: 24 },
+  2: { level: 2, maxUnits: 70, spawnRate: 1.3, evolutionThreshold: 60, radius: 25.92 },
+  3: { level: 3, maxUnits: 100, spawnRate: 1.75, evolutionThreshold: 90, radius: 27.84 },
+  4: { level: 4, maxUnits: 130, spawnRate: 2.2, evolutionThreshold: 120, radius: 29.76 },
+  5: { level: 5, maxUnits: 160, spawnRate: 2.65, evolutionThreshold: Infinity, radius: 31.68 },
+};
 
 export const FACTION_COLORS: Record<Faction, number> = {
   PLAYER: 0x087bce,
@@ -91,15 +99,20 @@ export class Tower extends Phaser.GameObjects.Container {
     scene.add.existing(this);
   }
 
+  private getLevelConfig(): TowerLevelConfig {
+    const clamped = Math.max(1, Math.min(5, Math.floor(this.level))) as 1 | 2 | 3 | 4 | 5;
+    return TOWER_LEVEL_CONFIGS[clamped];
+  }
+
   private computeSpawnRate(difficulty: number): number {
     if (this.faction === 'NEUTRAL') return 0;
-    const baseByLevel = 0.85 + (this.level - 1) * 0.45;
+    const baseByLevel = this.getLevelConfig().spawnRate;
     const mult = isEnemyFaction(this.faction) ? difficulty : 1;
     return baseByLevel * mult;
   }
 
   public getMaxCapacity(): number {
-    return 40 + (this.level - 1) * 25;
+    return this.getLevelConfig().maxUnits;
   }
 
   public isFull(): boolean {
@@ -107,8 +120,7 @@ export class Tower extends Phaser.GameObjects.Container {
   }
 
   public getMaxRoutes(): number {
-    const unitBonus = Math.floor(this.units / 12);
-    return Math.max(1, Math.min(5, this.level + unitBonus));
+    return Math.max(1, Math.min(5, this.level + 1));
   }
 
   public sendHalfUnits(): number {
@@ -138,7 +150,7 @@ export class Tower extends Phaser.GameObjects.Container {
     this.units -= delta;
     if (this.units < 0) {
       this.faction = incomingFaction;
-      this.units = Math.abs(this.units);
+      this.units = Math.max(1, Math.abs(this.units));
       this.redrawVisuals();
     } else {
       this.updateUnitsDisplay();
@@ -152,7 +164,7 @@ export class Tower extends Phaser.GameObjects.Container {
       this.units = Math.min(this.getMaxCapacity(), this.units + this.spawnRate * deltaSeconds);
     }
 
-    const upgradeThreshold = this.level * 30;
+    const upgradeThreshold = this.getLevelConfig().evolutionThreshold;
     if (this.faction !== 'NEUTRAL' && this.level < 5 && this.units >= upgradeThreshold) {
       this.level += 1;
       this.units = Math.max(10, Math.floor(this.units * 0.65));

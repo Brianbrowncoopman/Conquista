@@ -1,15 +1,46 @@
 import type { Faction, LevelData, LevelPresetConfig, TowerData } from '../../types/game.types';
 
 export const TOTAL_LEVELS = 100;
-export const TOTAL_TOWERS_PER_LEVEL = 20;
+export const TOTAL_TOWERS_PER_LEVEL = 10;
 export const LEVELS_PER_ENEMY_GROUP = 20;
+
+/**
+ * ============================================================================
+ * PANEL DE CONTROL DE IA (CALIBRACIÓN DE DESARROLLADOR)
+ * Modifica estos valores para ajustar qué tan rápido y agresivo actúa el enemigo.
+ * ============================================================================
+ */
+export const AI_TUNING = {
+  // 1. VELOCIDAD DE REACCIÓN (en milisegundos entre cada decisión de la IA)
+  // Menor valor = el enemigo piensa y lanza rutas más rápido.
+  startReactionMs: 6300,     // Tiempo de reacción en el primer nivel de cada sector (ej. nivel 1, 21, 41...)
+  endReactionMs: 4800,       // Tiempo de reacción en el último nivel de cada sector (ej. nivel 20, 40, 60...)
+  minReactionFloorMs: 1200,  // Límite mínimo absoluto para que nunca sea humanamente imposible
+  extraEnemyReliefMs: 950,   // Milisegundos extra de pausa por cada rival adicional en pantalla
+
+  // 2. UMBRAL DE AGRESIVIDAD (tropas mínimas para decidir atacar)
+  // Menor valor = ataca apenas junta unas pocas tropas (muy impulsivo).
+  // Mayor valor = espera a acumular un ejército grande antes de atacar.
+  baseMinUnitsToAttack: 25,  // Se divide por la dificultad del nivel (1.0 a 1.5)
+  absoluteMinUnits: 10,      // Nunca atacará con menos de esta cantidad de unidades
+
+  // 3. FIJACIÓN CONTRA EL JUGADOR (0.0 a 1.0)
+  // Probabilidad de priorizar tus torres por encima de torres neutrales u otros enemigos.
+  focusPlayerBaseChance: 0.14,     // Probabilidad base (se multiplica por dificultad)
+  focusPlayerFinisherChance: 0.45, // Probabilidad cuando al jugador solo le queda 1 torre
+
+  // 4. PRESIÓN OFENSIVA (rutas simultáneas por turno de IA)
+  // Cantidad de torres enemigas de una misma facción que pueden lanzar orden en un mismo tick.
+  routesPerTurnEarly: 1,     // En niveles iniciales del sector
+  routesPerTurnLate: 2,      // Cuando la dificultad del nivel supera 1.30 (niveles finales del sector)
+} as const;
 
 const ALL_ENEMY_FACTIONS: Faction[] = [
   'ENEMY',
   'ENEMY_YELLOW',
   'ENEMY_GREEN',
   'ENEMY_PURPLE',
-  'ENEMY_CYAN' as Faction,
+  'ENEMY_CYAN',
 ];
 
 export function getEnemyCountForLevel(levelNumber: number): 1 | 2 | 3 | 4 | 5 {
@@ -25,7 +56,7 @@ export function getDifficultyForLevel(levelNumber: number): number {
 
   const minDiff = 1.0;
   const maxDiff = 1.5;
-  const rawDifficulty = minDiff + (maxDiff - minDiff) * Math.pow(stepProgress, 0.95);
+  const rawDifficulty = minDiff + (maxDiff - minDiff) * Math.pow(stepProgress, 0.55);
 
   return Number(rawDifficulty.toFixed(4));
 }
@@ -35,14 +66,13 @@ export function getAiIntervalMsForLevel(levelNumber: number, enemyCount: number)
   const indexInGroup = (clamped - 1) % LEVELS_PER_ENEMY_GROUP;
   const groupProgress = indexInGroup / (LEVELS_PER_ENEMY_GROUP - 1);
 
-  const startMs = 4500;
-  const endMs = 2100;
-  const enemyReliefMs = (enemyCount - 1) * 240;
+  const { startReactionMs, endReactionMs, minReactionFloorMs, extraEnemyReliefMs } = AI_TUNING;
+  const enemyRelief = (enemyCount - 1) * extraEnemyReliefMs;
 
-  const base = startMs - (startMs - endMs) * groupProgress;
-  const adjusted = base + enemyReliefMs * (1 - groupProgress * 0.4);
+  const base = startReactionMs - (startReactionMs - endReactionMs) * groupProgress;
+  const adjusted = base + enemyRelief * (1 - groupProgress * 0.35);
 
-  return Math.max(1900, Math.round(adjusted));
+  return Math.max(minReactionFloorMs, Math.round(adjusted));
 }
 
 export function getLevelPreset(levelIndex: number): LevelPresetConfig {
@@ -89,10 +119,6 @@ function minDistanceToPoints(x: number, y: number, points: { x: number; y: numbe
   return best;
 }
 
-/**
- * Busca una posición dentro del área jugable maximizando la separación
- * respecto a los puntos ya colocados (ideal para contendores iniciales).
- */
 function pickMaximallySeparatedSpot(
   existingPoints: { x: number; y: number }[],
   paddingX: number,
@@ -105,7 +131,6 @@ function pickMaximallySeparatedSpot(
   const usableH = Math.max(120, height - paddingY * 2);
 
   if (existingPoints.length === 0) {
-    // Colocar el primer contendor en una zona perimetral con ligera variación
     const angle = (fallbackIdx * 1.7 + Math.random() * 0.8) % (Math.PI * 2);
     const rx = usableW * 0.36;
     const ry = usableH * 0.36;
@@ -165,7 +190,6 @@ export function generateRandomLevel(
   const towers: TowerData[] = [];
   let towerCounter = 0;
 
-  // 1. Primero ubicar todos los contendores lo más separados posible entre sí
   contenderFactions.forEach((faction, idx) => {
     const spot = pickMaximallySeparatedSpot(placed, paddingX, paddingY, width, height, idx);
     placed.push(spot);
@@ -177,11 +201,10 @@ export function generateRandomLevel(
       y: spot.y,
       faction,
       level: 1,
-      initialUnits: Math.floor(12 + Math.random() * 6), // 12 a 17
+      initialUnits: Math.floor(12 + Math.random() * 6),
     });
   });
 
-  // 2. Luego ubicar las torres neutrales respetando distancia mínima con las ya colocadas
   const totalTowers = contenderFactions.length + neutralQueue.length;
   const area = Math.max(120000, (width - paddingX * 2) * (height - paddingY * 2));
   const idealSpacing = Math.sqrt(area / Math.max(1, totalTowers)) * 0.72;
@@ -222,7 +245,7 @@ export function generateRandomLevel(
       y,
       faction,
       level: 1,
-      initialUnits: Math.floor(4 + Math.random() * 5), // 4 a 8
+      initialUnits: Math.floor(4 + Math.random() * 5),
     });
   });
 

@@ -12,25 +12,52 @@ export interface BillingActionResult {
 export async function purchaseConquistaPremium(
   userId: string | null
 ): Promise<BillingActionResult> {
+  const allowMockBilling =
+    import.meta.env.DEV || import.meta.env.VITE_ENABLE_MOCK_BILLING === 'true';
+
   if (isCapacitorAndroidRuntime()) {
     // Aquí se conectará Google Play Billing (productId: PREMIUM_PRODUCT_ID)
-    // cuando empaquetemos la app con Capacitor en Android.
+    // y se validará el recibo en el backend antes de activar `isAdFree`.
+    return {
+      success: false,
+      isAdFree: false,
+      message:
+        'Google Play Billing aún no está conectado en esta compilación de Android.',
+    };
+  }
+
+  if (!allowMockBilling) {
+    return {
+      success: false,
+      isAdFree: false,
+      message:
+        'Las compras de CONQUISTA Premium solo están disponibles mediante Google Play en Android.',
+    };
   }
 
   if (userId) {
-    await setPlayerAdFreeInCloud(userId, true);
-    return {
-      success: true,
-      isAdFree: true,
-      message: 'CONQUISTA Premium activado en tu cuenta. Ya no verás publicidad.',
-    };
+    try {
+      await setPlayerAdFreeInCloud(userId, true);
+      return {
+        success: true,
+        isAdFree: true,
+        message:
+          'Modo prueba: CONQUISTA Premium activado en tu cuenta. En producción requiere compra verificada.',
+      };
+    } catch {
+      return {
+        success: false,
+        isAdFree: false,
+        message: 'No se pudo actualizar el estado Premium en la nube.',
+      };
+    }
   }
 
   return {
     success: true,
     isAdFree: true,
     message:
-      'CONQUISTA Premium activado en esta sesión local. Inicia sesión con una cuenta para guardarlo en la nube.',
+      'Modo prueba: CONQUISTA Premium activado en esta sesión local. Inicia sesión con una cuenta para sincronizarlo.',
   };
 }
 
@@ -45,7 +72,6 @@ export async function restoreConquistaPurchases(
 
   if (userId) {
     if (currentCloudAdFree) {
-      await setPlayerAdFreeInCloud(userId, true);
       return {
         success: true,
         isAdFree: true,

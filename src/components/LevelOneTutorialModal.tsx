@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 
 interface LevelOneTutorialModalProps {
   isOpen: boolean;
@@ -88,7 +88,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
         accent: 'orange',
       },
       {
-        title: '🛡 Refuerzo x10 (70m) y Reiniciar',
+        title: '🛡 Refuerzo +10 (70m) y Reiniciar',
         detail:
           'Suma +10 unidades a tu torre más débil. Si una partida se complica, usa «Reiniciar» a la derecha para volver a intentarlo.',
         accent: 'green',
@@ -104,7 +104,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
       {
         title: 'Niveles',
         detail:
-          'Regresa al mapa de 100 niveles para elegir otra etapa desbloqueada o revisar tus estrellas.',
+          'Regresa al mapa de 100 niveles para elegir otra etapa desbloqueada o revisar tu progreso.',
         accent: 'cyan',
       },
       {
@@ -128,12 +128,6 @@ export function LevelOneTutorialModal({
   onClose,
 }: LevelOneTutorialModalProps) {
   const [stepIndex, setStepIndex] = useState(0);
-
-  useEffect(() => {
-    if (isOpen) {
-      setStepIndex(0);
-    }
-  }, [isOpen]);
 
   if (!isOpen) return null;
 
